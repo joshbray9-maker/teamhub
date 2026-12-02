@@ -1139,7 +1139,7 @@ span.gd-row{cursor:default}
 .iq-off{margin:0}
 /* league stats import table: CSSHL's 22 columns, scrolls sideways */
 .ls-drop{flex:1;min-width:220px;resize:none;min-height:40px}
-.st-shot{margin-top:4px;flex-shrink:0}.st-shot .input{padding:4px 6px;height:auto}.st-shot .st-team{min-width:170px}.st-shot .st-num{width:58px;text-align:right}
+.st-shot{margin-top:4px;flex-shrink:0}.st-shot .input{padding:4px 6px;height:auto}.st-shot .st-team{min-width:170px}.st-shot .st-num{width:58px;text-align:right}.st-shot .st-date{width:150px}
 .ls-grid{max-height:min(420px,calc(100dvh - 380px))}
 .ls-grid .ts-cell{min-width:54px}
 .ls-grid .ts-cell.ts-text input{min-width:54px}

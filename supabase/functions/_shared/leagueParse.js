@@ -91,7 +91,7 @@ function parseGameLine(line, ctxDate) {
 // Schedule tables with titled columns (e.g. RSEQ: "Date  Heure  Visiteur  Résultat  Receveur  Endroit").
 const COL_RE = { date: /^(date|jour|day)$/i, time: /^(heure|time|start|début)$/i, away: /^(visiteurs?|visitors?|away|visiting|road|ext[ée]rieur)$/i, home: /^(receveurs?|home|domicile|local|h[ôo]te|host)$/i, score: /^(r[ée]sultats?|result|score|pointage|final)$/i, venue: /^(endroit|lieu|venue|location|ar[ée]na|arena|site|terrain|stade|gym(nase)?)$/i };
 const PLACEHOLDER = /gagnant|perdant|winner|loser|d[ée]terminer|\btb[ad]\b|\bbye\b/i;
-function schedHeaderOf(line) {
+export function schedHeaderOf(line) {
   if (!line.includes('\t')) return null;
   const cells = line.split('\t').map((c) => c.trim()); const idx = {};
   cells.forEach((c, i) => { for (const k in COL_RE) if (idx[k] === undefined && COL_RE[k].test(c)) idx[k] = i; });

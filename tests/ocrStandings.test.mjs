@@ -35,3 +35,9 @@ test('addsUp and merge: the reading that adds up wins, the other fills gaps, the
   assert.deepEqual(m.rows[0], { rank: 1, team: 'North Hawks', v: { GP: '10', W: '7', L: '2', OTL: '1', PTS: '15' } });
   assert.equal(m.rows[1].check, true); assert.equal(m.rows[1].v.PTS, '9');
 });
+
+test('headings read slightly wrong still count: "Ww" (bold W), "0TL"', () => {
+  const H = [W('Team', 150, 10, 40), W('GP', 400, 10), W('Ww', 440, 10), W('L', 480, 10), W('0TL', 520, 10), W('PTS', 570, 10)];
+  const g = wordsToStandings([...H, ...row(40, '1', 'North Hawks', ['10', '7', '2', '1', '15']), ...row(70, '2', 'Lake Owls', ['10', '4', '5', '1', '9'])]);
+  assert.deepEqual(g[0].cols, ['GP', 'W', 'L', 'OTL', 'PTS']);
+});

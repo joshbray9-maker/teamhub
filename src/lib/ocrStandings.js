@@ -8,7 +8,11 @@ import { STAT_KEYS, hasWord } from '../../supabase/functions/_shared/leagueParse
 import { toLines, readImageWords } from './ocrStats.js';
 
 const mid = (w) => (w.x0 + w.x1) / 2;
-const colKey = (s) => { const u = String(s).toUpperCase().replace(/^S0/, 'SO').replace(/\.$/, ''); return STAT_KEYS.has(u) ? u : null; };
+// a heading as read ("Ww" for a bold W, "0TL" for OTL) → the standings column it is
+const colKey = (s) => {
+  const u = String(s).toUpperCase().replace(/\.$/, ''), o = u.replace(/0(?=[A-Z])|(?<=[A-Z])0/g, 'O');
+  return [u, o, o.replace(/([A-Z])\1+/g, '$1')].find((x) => STAT_KEYS.has(x)) || null;
+};
 const NOT_NAME = /^(teams?|[ée]quipes?|club|name|nom|rank|pos(ition)?|rang|school|[ée]cole|#)$/i;
 // a screenshot loses the point in ".750", so a percentage column read as 750 is put back
 const PCT = new Set(['PCT', 'WIN%', 'W%']);
