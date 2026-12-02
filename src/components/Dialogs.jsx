@@ -6,6 +6,7 @@ import { parseLeague, gameKey, docToText, parseIcs, planIcs, cleanTeam, findSame
 import Modal from './Modal.jsx';
 import Icon from './Icon.jsx';
 import TeamForm from './TeamForm.jsx';
+import { readStandingsImage, addsUp } from '../lib/ocrStandings.js';
 
 const v = (e) => e.target.value;
 async function notify(H, text) {
@@ -114,10 +115,34 @@ export function EventView({ e, close }) {
 export function LeagueUpdate({ close }) {
   const H = useHub(); const t = H.team; const url = t.leagueUrl, stUrl = standingsUrl(t);
   const [text, setText] = useState('');
-  const parsed = text.trim() ? parseLeague(text) : null;
+  const [shot, setShot] = useState(null); // {progress} while reading a screenshot, then {groups}
+  const pasted = text.trim() ? parseLeague(text) : null;
+  // standings read from a screenshot (checked and fixed in the table below) replace any pasted ones
+  const parsed = shot && shot.groups ? { groups: shot.groups, games: pasted ? pasted.games : [] } : pasted;
   const ours = parsed ? parsed.games.filter((g) => isUsT(g.home, t) || isUsT(g.away, t)) : [];
   const found = parsed && (parsed.groups.length || parsed.games.length);
-  const onPaste = (e) => { const html = e.clipboardData && e.clipboardData.getData('text/html'); if (html) { e.preventDefault(); setText(docToText(new DOMParser().parseFromString(html, 'text/html'))); } };
+  // a screenshot is read in this browser (nothing is uploaded)
+  const readImage = async (file) => {
+    if (!file || !/^image\//.test(file.type)) return;
+    setShot({ progress: 0 });
+    try {
+      const groups = await readStandingsImage(file, (p) => setShot({ progress: p }));
+      if (groups.length) setShot({ groups });
+      else { setShot(null); H.toast("Couldn't find a standings table in that screenshot. Include the heading row (Team, GP, W, L, PTS…) and take it at full size."); }
+    } catch (e) { setShot(null); H.toast('Could not read the screenshot. ' + e.message); }
+  };
+  const onPaste = (e) => {
+    const img = [...((e.clipboardData && e.clipboardData.files) || [])].find((f) => /^image\//.test(f.type));
+    if (img) { e.preventDefault(); readImage(img); return; }
+    const html = e.clipboardData && e.clipboardData.getData('text/html'); if (html) { e.preventDefault(); setText(docToText(new DOMParser().parseFromString(html, 'text/html'))); }
+  };
+  const onDrop = (e) => { const f = e.dataTransfer.files[0]; if (f && /^image\//.test(f.type)) { e.preventDefault(); readImage(f); } };
+  const editCell = (gi, ri, c, val) => setShot((cur) => ({ groups: cur.groups.map((g, i) => (i !== gi ? g : { ...g, rows: g.rows.map((r, j) => {
+    if (j !== ri) return r;
+    const n = c === 'team' ? { ...r, team: val } : { ...r, v: { ...r.v, [c]: val.trim() } };
+    return { ...n, check: addsUp(g.cols, n.v) === false };
+  }) })) }));
+  const dropRow = (gi, ri) => setShot((cur) => ({ groups: cur.groups.map((g, i) => (i !== gi ? g : { ...g, rows: g.rows.filter((_, j) => j !== ri) })).filter((g) => g.rows.length) }));
   const apply = async () => {
     // merge: update matching games (score, missing details), add the rest
     const all = H.tdata.league.games, byKey = new Map(all.map((g) => [gameKey(g), g])), used = new Set();
@@ -135,7 +160,8 @@ export function LeagueUpdate({ close }) {
       } else { rows.push({ ...p, source: 'paste' }); byKey.set(gameKey(p), p); added++; if (p.hs !== null) scored++; }
     });
     close();
-    await H.save(async (api) => { if (parsed.groups.length) await api.saveStandings(H.teamId, parsed.groups); if (rows.length) await api.saveGames(H.teamId, rows); }, { reload: true });
+    const groups = parsed.groups.map((g) => ({ ...g, rows: g.rows.filter((r) => r.team.trim()).map(({ check, ...r }) => ({ ...r, team: r.team.trim() })) }));
+    await H.save(async (api) => { if (groups.length) await api.saveStandings(H.teamId, groups); if (rows.length) await api.saveGames(H.teamId, rows); }, { reload: true });
     const bits = []; if (parsed.groups.length) bits.push('standings'); if (added) bits.push(`${added} new game${added > 1 ? 's' : ''}`); if (scored) bits.push(`${scored} score${scored > 1 ? 's' : ''}`);
     notify(H, `League updated from ${leagueLabel(t)}: ${bits.join(', ') || 'no changes'}`);
     H.toast('League data updated');
@@ -143,9 +169,27 @@ export function LeagueUpdate({ close }) {
   return <Modal title={`Update from ${leagueLabel(t)}`} wide onClose={close} actions={<><button className="btn" onClick={close}>Cancel</button><button className="btn primary" disabled={!found} onClick={apply}>Apply</button></>}>
     <ol className="steps">
       <li>{url ? <>Open <a href={url} target="_blank" rel="noopener noreferrer">{stUrl ? `${leagueLabel(t)} schedule` : leagueLabel(t)} <Icon n="ext" /></a>{stUrl && <> or <a href={stUrl} target="_blank" rel="noopener noreferrer">{leagueLabel(t)} standings <Icon n="ext" /></a></>}</> : <>Open your league website (add the link in <a href="#" onClick={(e) => { e.preventDefault(); close(); H.openDialog((c) => <TeamForm t={t} close={c} />); }}>Team settings</a> for a one-tap button)</>}.</li>
-      <li>Select the whole standings or schedule page (Ctrl/Cmd + A) and copy it.</li>
-      <li>Paste below. You'll see what was found before anything changes.</li></ol>
-    <textarea className="input" rows="7" placeholder="Paste the league page here" value={text} onChange={(e) => setText(v(e))} onPaste={onPaste} />
+      <li>Select the whole standings or schedule page (Ctrl/Cmd + A) and copy it, <b>or take a screenshot of the standings</b>.</li>
+      <li>Paste below (or drop / choose the screenshot). You'll see what was found before anything changes.</li></ol>
+    <textarea className="input" rows="7" placeholder="Paste the league page or a standings screenshot here" value={text} onChange={(e) => setText(v(e))} onPaste={onPaste}
+      onDragOver={(e) => e.preventDefault()} onDrop={onDrop} />
+    <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+      <label className="btn sm"><Icon n="plus" /> Choose screenshot<input type="file" accept="image/*" hidden onChange={(e) => { readImage(e.target.files[0]); e.target.value = ''; }} /></label>
+      {shot && shot.groups && <button className="btn sm ghost" onClick={() => setShot(null)}>Clear screenshot</button>}
+      {shot && shot.progress !== undefined && <span className="small muted">Reading screenshot… {Math.round(shot.progress * 100)}% (the first time takes a little longer)</span>}
+    </div>
+    {shot && shot.groups && <>
+      <div className="small" style={{ color: 'var(--warn)' }}>Read from a screenshot: check every number against the league page and fix anything wrong right in the table{shot.groups.some((g) => g.rows.some((r) => r.check)) ? '. Rows marked Check don\'t add up (wins + losses + ties ≠ games played)' : ''}.</div>
+      {shot.groups.map((g, gi) => <div key={gi} className="tbl-wrap st-shot">{g.name && shot.groups.length > 1 && <div className="grp-name">{g.name}</div>}<table className="tbl">
+        <thead><tr><th /><th>#</th><th>Team</th>{g.cols.map((c) => <th key={c} className="num">{c}</th>)}<th /></tr></thead>
+        <tbody>{g.rows.map((r, ri) => <tr key={ri}>
+          <td>{r.check && <span className="pill warn" title="Wins + losses + ties don't add up to games played">Check</span>}</td>
+          <td className="muted tnum">{r.rank || ri + 1}</td>
+          <td><input className="input st-team" value={r.team} aria-label={`Row ${ri + 1} team`} onChange={(e) => editCell(gi, ri, 'team', e.target.value)} /></td>
+          {g.cols.map((c) => <td key={c}><input className="input st-num" value={r.v[c] ?? ''} aria-label={`${r.team} ${c}`} onChange={(e) => editCell(gi, ri, c, e.target.value)} /></td>)}
+          <td><button className="btn sm ghost" title="Remove this row" aria-label={`Remove ${r.team}`} onClick={() => dropRow(gi, ri)}>×</button></td>
+        </tr>)}</tbody></table></div>)}
+    </>}
     <div className="preview">
       {!parsed ? <span className="muted">Waiting for a paste…</span> : found ? <>
         <b>Found</b><ul>

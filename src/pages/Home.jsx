@@ -144,7 +144,7 @@ function Fixtures({ games, openGame }) {
 function Standings() {
   const H = useHub(); const t = H.team, lg = H.tdata.league, groups = lg.groups || [];
   const head = <div className="card-head"><h2>League standings</h2>{H.isCoach && <div className="acts"><button className="btn sm" onClick={() => H.openDialog((c) => <LeagueUpdate close={c} />)}><Icon n="refresh" /> Update from {leagueLabel(t)}</button></div>}</div>;
-  if (!groups.length) return <>{head}<div className="empty">No standings yet.{H.isCoach && <span>Open <b>{leagueLabel(t)}</b>, copy the standings page and paste it here. No typing needed.</span>}</div></>;
+  if (!groups.length) return <>{head}<div className="empty">No standings yet.{H.isCoach && <span>Open <b>{leagueLabel(t)}</b>, copy the standings page (or take a screenshot of it) and paste it here. No typing needed.</span>}</div></>;
   return <>{head}
     {groups.map((g, gi) => {
       const cols = [{ k: '#', label: '#', num: true }, { k: 'Team', label: 'Team', always: true, cls: 'team' }, ...g.cols.map((c) => ({ k: c, label: c, num: true }))];

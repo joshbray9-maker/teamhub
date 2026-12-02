@@ -17,7 +17,7 @@ export function isUsName(name, team) {
 }
 
 /* ---------- standings ---------- */
-const STAT_KEYS = new Set(['GP','MP','P','PL','PLD','G','W','L','T','D','N','OTL','OT','OTW','SOL','SOW','PF','PA','GF','GA','BF','BC','DIFF','+/-','PD','GD','DIF','PTS','PT','BP','TB','LB','BON','PCT','WIN%','W%','STRK','STREAK','L10','HOME','AWAY','CONF','DIV','RS','RA','TRIES','TF','TA','GB','V','DEF','NUL','PJ','MJ','BP+','BP-','POINTS','WINS','LOSSES','TIES','PLAYED','DRAWS','PCT.','PP','PC','BONIS','BONI','PTS TOT','DP','DIFF.']);
+export const STAT_KEYS = new Set(['GP','MP','P','PL','PLD','G','W','L','T','D','N','OTL','OT','OTW','SOL','SOW','PF','PA','GF','GA','BF','BC','DIFF','+/-','PD','GD','DIF','PTS','PT','BP','TB','LB','BON','PCT','WIN%','W%','STRK','STREAK','L10','HOME','AWAY','CONF','DIV','RS','RA','TRIES','TF','TA','GB','V','DEF','NUL','PJ','MJ','BP+','BP-','POINTS','WINS','LOSSES','TIES','PLAYED','DRAWS','PCT.','PP','PC','BONIS','BONI','PTS TOT','DP','DIFF.']);
 function splitCells(line) { return line.includes('\t') ? line.split('\t').map((s) => s.trim()).filter((s, i, a) => s !== '' || i < a.length - 1) : line.split(/\s{2,}/).map((s) => s.trim()).filter(Boolean); }
 const isNumCell = (s) => /^[-+]?\d+(\.\d+)?%?$|^\.\d+$|^[WLTD]\d+$|^\d+-\d+(-\d+)?$/.test(s);
 function headerOf(line) {

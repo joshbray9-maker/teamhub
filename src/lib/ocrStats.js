@@ -104,6 +104,9 @@ function splitWord(w) {
   return parts.map((p) => ({ text: p.map((x) => x.text).join(''), bbox: { x0: p[0].bbox.x0, x1: p[p.length - 1].bbox.x1, y0: w.bbox.y0, y1: w.bbox.y1 } }));
 }
 
+// "11" is often read as a single "1" whose box is as wide as two (a lone 1 is about half as wide as tall)
+export const elevenOf = (w) => (w.text === '1' && w.bbox.x1 - w.bbox.x0 > (w.bbox.y1 - w.bbox.y0) * 0.75 ? { ...w, text: '11' } : w);
+
 /** The words in an image (Blob / File) with their positions, read in the browser. onProgress(0..1). */
 export async function readImageWords(image, onProgress, psm = '11') {
   const T = await import('tesseract.js'); const createWorker = T.createWorker || T.default.createWorker;
@@ -112,7 +115,7 @@ export async function readImageWords(image, onProgress, psm = '11') {
   try {
     await worker.setParameters({ tessedit_pageseg_mode: psm, preserve_interword_spaces: '1' });
     const { data } = await worker.recognize(canvas, {}, { blocks: true });
-    return (data.blocks || []).flatMap((b) => b.paragraphs.flatMap((p) => p.lines.flatMap((l) => l.words))).flatMap(splitWord)
+    return (data.blocks || []).flatMap((b) => b.paragraphs.flatMap((p) => p.lines.flatMap((l) => l.words))).flatMap(splitWord).map(elevenOf)
       .map((w) => ({ text: w.text, x0: w.bbox.x0 / sc, x1: w.bbox.x1 / sc, y0: w.bbox.y0 / sc, y1: w.bbox.y1 / sc }));
   } finally { await worker.terminate(); }
 }
