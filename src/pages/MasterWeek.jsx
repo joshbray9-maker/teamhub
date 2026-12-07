@@ -9,6 +9,7 @@ import { fmtDate, fmtTime, fromISO, todayISO, MON, DOW, ORG_PAL, store } from '.
 import { mondayOf, addDays, INT } from '../lib/sc.js';
 import { orgSlots, weekItems, weekGrid, gymWrites, fmtSpan } from '../lib/slots.js';
 import { FREQS, MAX_REPEATS, repeatDates, laterLike, usedThemes } from '../lib/repeat.js';
+import { readScheduleImage, gridMonday, gridSessions } from '../lib/ocrSchedule.js';
 import { IBadge } from './SC.jsx';
 import PageHead from '../components/PageHead.jsx';
 import Modal from '../components/Modal.jsx';
@@ -34,7 +35,8 @@ export default function MasterWeek() {
   const openItem = (x) => H.openDialog((c) => <ItemDialog x={x} ctx={ctx} close={c} />);
   const addAt = (date, slot) => H.isCoach && H.openDialog((c) => <AddDialog date={date} time={slot ? slot[0] : ''} end={slot ? slot[1] : ''} ctx={ctx} close={c} />);
   return <>
-    <PageHead title="Master schedule" actions={<button className="btn" onClick={() => window.print()}><Icon n="clipboard" /> Print</button>} />
+    <PageHead title="Master schedule" actions={<>{H.isCoach && <button className="btn" disabled={!data} onClick={() => H.openDialog((c) => <ShotDialog mk={mk} ctx={ctx} close={c} onWeek={setMk} />)}><Icon n="plus" /> From screenshot</button>}
+      <button className="btn" onClick={() => window.print()}><Icon n="clipboard" /> Print</button></>} />
     <div className="mw-bar no-print">
       <div className="tchips" role="group" aria-label="Show teams">{teams.map((t) => <button key={t.id} className={`tchip ${off.has(t.id) ? 'off' : ''}`} onClick={() => flip(t.id)} aria-pressed={!off.has(t.id)}><i style={{ background: colorOf(t) }} /><span>{t.name}</span></button>)}</div>
       <div className="tchips" role="group" aria-label="Show">{KINDS.map(([k, l]) => <button key={k} className={`tchip ${off.has(k) ? 'off' : ''}`} onClick={() => flip(k)} aria-pressed={!off.has(k)}><span className={`mw-kind ${k}`} /><span>{l}</span></button>)}</div>
@@ -166,5 +168,80 @@ function AddDialog({ date: d0, time: t0, end: e0, ctx, close }) {
       <div className="field"><span>Time</span><TimePick time={time} end={end} set={(t, e) => { setTime(t); setEnd(e); }} slots={ctx.slots} /></div></div>
     <RepeatPick start={date} rule={rule} set={setRule} />
     {kind === 'gym' && <p className="muted small">Saves to that team's S&C calendar{dates.length > 1 ? ' for each date' : ' for the day'}.</p>}
+  </Modal>;
+}
+
+/* A screenshot of a weekly schedule grid (days across, times down, team names in the cells) →
+ * sessions to add. Read in this browser (nothing is uploaded); every row is shown to check and fix
+ * before anything is saved. Gym rows go to the team's S&C calendar, practices and events to its
+ * schedule. A row that's already on the master schedule (same team, day, kind and start) starts off. */
+const SHOT_KINDS = [['practice', 'Practice'], ['gym', 'Gym'], ['event', 'Event']];
+function ShotDialog({ mk: mk0, ctx, close, onWeek }) {
+  const H = useHub();
+  const [shot, setShot] = useState(null);   // { progress } while reading, then { grid }
+  const [week, setWeek] = useState(mk0), [def, setDef] = useState('practice'), [rows, setRows] = useState([]);
+  const build = (grid, mk) => {
+    let n = 0;
+    setRows(gridSessions(grid, mk, ctx.teams, ctx.org ? ctx.org.name : '', ctx.slots).flatMap((x) => (x.tids.length ? x.tids : ['']).map((tid) => ({ ...x, key: n++, tid, on: !!tid }))));
+  };
+  const readImage = async (file) => {
+    if (!file || !/^image\//.test(file.type)) return;
+    setShot({ progress: 0 });
+    try {
+      const grid = await readScheduleImage(file, (p) => setShot({ progress: p }));
+      if (!grid || !grid.rows.length) { setShot(null); H.toast("Couldn't find a schedule grid in that screenshot. Include the row of day names (Mon, Tue…) and the times down the side, and take it at full size."); return; }
+      const mk = gridMonday(grid.cols, mk0); setWeek(mk); setShot({ grid }); build(grid, mk);
+    } catch (e) { setShot(null); H.toast('Could not read the screenshot. ' + e.message); }
+  };
+  const onPaste = (e) => { const f = [...((e.clipboardData && e.clipboardData.files) || [])].find((x) => /^image\//.test(x.type)); if (f) { e.preventDefault(); readImage(f); } };
+  const onDrop = (e) => { const f = e.dataTransfer.files[0]; if (f && /^image\//.test(f.type)) { e.preventDefault(); readImage(f); } };
+  const moveWeek = (v) => { const m = mondayOf(v || week); const d = Math.round((fromISO(m) - fromISO(week)) / 864e5); setWeek(m); setRows((rs) => rs.map((r) => ({ ...r, date: addDays(r.date, d) }))); };
+  const edit = (key, patch) => setRows((rs) => rs.map((r) => (r.key === key ? { ...r, ...patch } : r)));
+  const kindOfRow = (r) => r.kind || def;
+  // already on the master schedule: same team, day, kind and start time
+  const have = (r) => { if (!r.tid || !r.date) return false; const k = kindOfRow(r);
+    return weekItems(ctx.teams, ctx.data, mondayOf(r.date), () => '', ctx.org).some((x) => x.tid === r.tid && x.date === r.date && (x.kind === k || (k === 'event' && x.kind === 'event')) && (x.time || '').slice(0, 5) === r.time); };
+  const todo = rows.filter((r) => r.on && r.tid && r.date && !have(r));
+  const apply = async () => {
+    const bad = todo.find((r) => spanError(r.time, r.end)); if (bad) { H.toast(spanError(bad.time, bad.end)); return; }
+    close(); const tids = new Set();
+    try {
+      for (const r of todo) {
+        tids.add(r.tid); const k = kindOfRow(r);
+        if (k === 'gym') { const x = ((ctx.data[r.tid] || {}).sc || {})[r.date] || {}; await H.api.saveScDay(r.tid, r.date, { ...x, theme: r.title.trim() || x.theme || 'Gym', intensity: x.intensity === 'off' || x.intensity === 'game' ? '' : x.intensity || '', time: r.time, end: r.end }); }
+      }
+      const evs = {}; todo.filter((r) => kindOfRow(r) !== 'gym').forEach((r) => { (evs[r.tid] = evs[r.tid] || []).push({ date: r.date, time: r.time, end_time: r.end, title: r.title.trim() || (kindOfRow(r) === 'practice' ? 'Practice' : 'Event'), kind: kindOfRow(r), location: '' }); });
+      for (const [tid, l] of Object.entries(evs)) await H.api.saveEvents(tid, l);
+      H.toast(`Added ${todo.length} to the schedule`);
+    } catch (e) { H.toast(/permission|row-level|policy/i.test(e.message || '') ? 'You have view-only access for one of those teams.' : 'Could not save. ' + e.message); }
+    onWeek(week); for (const tid of tids) await ctx.done(tid);
+  };
+  const skipped = rows.filter((r) => r.on && r.tid && have(r)).length, noTeam = rows.filter((r) => !r.tid).length;
+  return <Modal title="Add from a screenshot" wide onClose={close} actions={<><button className="btn" onClick={close}>Cancel</button><button className="btn primary" disabled={!todo.length} onClick={apply}>{todo.length ? `Add ${todo.length}` : 'Add'}</button></>}>
+    <p className="muted small" style={{ margin: 0 }}>Take a screenshot of the week's schedule grid: the <b>day names across the top</b>, the <b>times down the side</b> and the <b>team names in the cells</b>. It's read in this browser; you'll check every row before anything is added.</p>
+    <textarea className="input" rows="2" readOnly placeholder="Paste the screenshot here (Ctrl/Cmd + V) or drop it" onPaste={onPaste} onDragOver={(e) => e.preventDefault()} onDrop={onDrop} />
+    <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+      <label className="btn sm"><Icon n="plus" /> Choose screenshot<input type="file" accept="image/*" hidden onChange={(e) => { readImage(e.target.files[0]); e.target.value = ''; }} /></label>
+      {shot && shot.progress !== undefined && <span className="small muted">Reading screenshot… {Math.round(shot.progress * 100)}% (the first time takes a little longer)</span>}
+    </div>
+    {shot && shot.grid && <>
+      <div className="row2">
+        <label className="field"><span>Week of (Monday)</span><input type="date" className="input" value={week} onChange={(e) => moveWeek(e.target.value)} /></label>
+        <label className="field"><span>Cells that don't say gym or practice are</span><select className="select" value={def} onChange={(e) => setDef(e.target.value)}>{SHOT_KINDS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></label>
+      </div>
+      <div className="small" style={{ color: 'var(--warn)' }}>Read from a screenshot: check each day, time and team against the original and fix anything wrong right in the table.{noTeam ? ` ${noTeam} cell${noTeam === 1 ? '' : 's'} didn't match a team: pick one or leave it off.` : ''}{skipped ? ` ${skipped} already on the schedule (left off).` : ''}</div>
+      {rows.length ? <div className="tbl-wrap st-shot"><table className="tbl">
+        <thead><tr><th /><th>Day</th><th>Time</th><th>Team</th><th>What</th><th>Title</th><th>Read as</th></tr></thead>
+        <tbody>{rows.map((r) => { const dup = have(r); return <tr key={r.key} className={r.on && r.tid && !dup ? '' : 'muted'}>
+          <td><input type="checkbox" className="cb" checked={r.on && !!r.tid && !dup} disabled={!r.tid || dup} onChange={(e) => edit(r.key, { on: e.target.checked })} aria-label="Add this row" /></td>
+          <td><input type="date" className="input st-date" value={r.date} onChange={(e) => edit(r.key, { date: e.target.value })} /></td>
+          <td><span className="sc-span"><input type="time" className="input" value={r.time} onChange={(e) => edit(r.key, { time: e.target.value })} aria-label="Start" /><span className="muted small">to</span><input type="time" className="input" value={r.end} onChange={(e) => edit(r.key, { end: e.target.value })} aria-label="End" /></span></td>
+          <td><select className="select st-team" value={r.tid} onChange={(e) => edit(r.key, { tid: e.target.value, on: !!e.target.value })}><option value="">Pick a team</option>{ctx.teams.map((t) => <option key={t.id} value={t.id}>{ctx.strip(t.name)}</option>)}</select></td>
+          <td><select className="select" value={kindOfRow(r)} onChange={(e) => edit(r.key, { kind: e.target.value })}>{SHOT_KINDS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></td>
+          <td><input className="input" value={r.title} placeholder={kindOfRow(r) === 'gym' ? 'Gym' : kindOfRow(r) === 'practice' ? 'Practice' : 'Event'} onChange={(e) => edit(r.key, { title: e.target.value })} /></td>
+          <td className="small muted">{r.text}{dup && <span className="pill" style={{ marginLeft: 6 }}>Already there</span>}</td>
+        </tr>; })}</tbody></table></div>
+        : <div className="muted small">The grid was found but its cells are empty.</div>}
+    </>}
   </Modal>;
 }
