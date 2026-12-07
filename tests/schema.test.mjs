@@ -578,4 +578,21 @@ test('athletes: a link for one player, viewer-level reads, own self-assessment, 
   assert.equal((await as(db, U.josh, 'select my_assess_token($1) t', [team]))[0].t, null);
   await me(`select assess_submit($1, $2, '{"rating":"4"}')`, [mine, gid]);
   assert.equal((await db.query('select count(*)::int c from self_assessments where player_id=$1', [pid])).rows[0].c, 1);
+
+  // a second team for the same athlete, matched to their player there; the home team stays on
+  const [{ id: pid3 }] = (await db.query(`insert into players (team_id, name) values ($1, 'Athlete HV01') returning id`, [team2])).rows;
+  await assert.rejects(me('select set_athlete_teams($1, $2, $3)', [bcs, U.other, JSON.stringify([{ team: team2 }])]), /admin/);
+  await assert.rejects(as(db, U.josh, 'select set_athlete_teams($1, $2, $3)', [bcs, U.other, JSON.stringify([{ team: team2, player: pid }])]), /not on that team/);
+  await assert.rejects(as(db, U.josh, 'select set_member_teams($1, $2, null)', [bcs, U.other]), /athlete/);
+  await as(db, U.josh, 'select set_athlete_teams($1, $2, $3)', [bcs, U.other, JSON.stringify([{ team: team2, player: pid3 }])]);
+  assert.deepEqual((await me('select id from teams order by sort_order')).map((r) => r.id), [team, team2]);
+  assert.equal((await me('select my_assess_token($1) t', [team2]))[0].t, (await db.query('select token from self_assess_links where player_id=$1', [pid3])).rows[0].token);
+  assert.equal((await me('select my_assess_token($1) t', [team]))[0].t, mine);
+  await me(`insert into chat_messages (team_id, body) values ($1, 'hi 2')`, [team2]);
+  assert.equal((await db.query(`select author from chat_messages where body = 'hi 2'`)).rows[0].author, 'Athlete HV01');
+  // still read-only there, and switching the extra team off closes it again
+  await assert.rejects(me(`insert into players (team_id, name) values ($1, 'X')`, [team2]));
+  await as(db, U.josh, 'select set_athlete_teams($1, $2, $3)', [bcs, U.other, '[]']);
+  assert.deepEqual((await me('select id from teams')).map((r) => r.id), [team]);
+  assert.equal((await me('select my_assess_token($1) t', [team2]))[0].t, null);
 });

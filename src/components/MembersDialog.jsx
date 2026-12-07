@@ -86,7 +86,9 @@ export default function MembersDialog({ org, close }) {
     } catch (x) { H.toast(x.message); }
   };
   const show = (m) => { setMade(m); navigator.clipboard.writeText(m.url).then(() => H.toast('Invite link created and copied'), () => H.toast('Invite link created: copy it below')); };
-  const editTeams = (m) => H.openDialog((c) => <MemberTeams m={m} teams={teams} close={c} onSave={(v) => act(() => H.api.setMemberTeams(org.id, m, v), 'Team access updated')} />);
+  const editTeams = (m) => H.openDialog((c) => (m.role === 'athlete'
+    ? <AthleteTeams m={m} teams={teams} close={c} onSave={(v) => act(() => H.api.setAthleteTeams(org.id, m, v), 'Team access updated')} />
+    : <MemberTeams m={m} teams={teams} close={c} onSave={(v) => act(() => H.api.setMemberTeams(org.id, m, v), 'Team access updated')} />));
   return <Modal title={`${org.name} · members`} wide onClose={close} actions={<button className="btn primary" onClick={close}>Done</button>}>
     <p className="muted small" style={{ margin: 0 }}>Make an <b>invite link</b>, choose what it opens, then copy it and send it yourself (text or email). Whoever opens it creates an account (or signs in) and gets that access. Each link works once; you can change a person's access or remove them any time below.</p>
     <form className="mem-add card" onSubmit={add}>
@@ -101,7 +103,7 @@ export default function MembersDialog({ org, close }) {
         <label className="small">Player<select className="select" value={aPlayer} disabled={!players || !players.length} onChange={(e) => setAPlayer(e.target.value)}>
           <option value="">{!players ? 'Loading…' : players.length ? 'Choose a player' : 'No players on this roster'}</option>
           {(players || []).map((p) => <option key={p.id} value={p.id}>{p.num ? `#${p.num} ` : ''}{p.name}</option>)}</select></label>
-        <div className="muted small">The link signs them in as this player, on this team only. Make one link per player.</div>
+        <div className="muted small">The link signs them in as this player, on this team. Make one link per player. Once they've joined, you can switch on more teams from their row below.</div>
       </div>
       : teams.length > 1 && <><div className="small">Teams they can see</div>
         {role === 'admin' ? <div className="muted small">Admins always see every team.</div> : <TeamPick teams={teams} value={pick} onChange={setPick} />}</>}
@@ -117,7 +119,7 @@ export default function MembersDialog({ org, close }) {
     {!list ? <div className="muted small">Loading…</div> : <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>{list.map((m) => { const me = m.user_id === H.user.id; return <div key={m.id || m.email + (m.user_id || '')} className="mem-row">
       <span style={{ minWidth: 0, overflowWrap: 'anywhere' }}>{m.pending ? (m.label || m.email || 'Invite link') : m.email} {m.pending && m.label && m.email && <span className="muted small">{m.email} </span>}{m.pending && <span className="pill">{m.email ? 'Invited' : 'Link not used yet'}</span>}{m.pending && m.token && <button className="btn sm" style={{ marginLeft: 6 }} onClick={() => copy(joinLink(m), 'Invite link')} title="Copy the link to send to this person">Copy invite link</button>}{me && <span className="pill">You</span>}<Seen m={m} /></span>
       <select className="select" value={m.role} disabled={me || m.role === 'athlete'} title={m.role === 'athlete' ? 'An athlete account stays an athlete: remove it and send a new link instead' : undefined} onChange={(e) => act(() => H.api.setMemberRole(org.id, m, e.target.value))}>{Object.entries(ROLES).filter(([k]) => k !== 'athlete' || m.role === 'athlete').map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>
-      <button className="btn sm mem-teams" disabled={m.role === 'admin' || m.role === 'athlete' || teams.length < 2} onClick={() => editTeams(m)} title={m.role === 'admin' ? 'Admins see every team' : 'Choose which teams they see'}>{teamsLabel(m, teams)}</button>
+      <button className="btn sm mem-teams" disabled={m.role === 'admin' || (m.role === 'athlete' && m.pending) || teams.length < 2} onClick={() => editTeams(m)} title={m.role === 'admin' ? 'Admins see every team' : m.role === 'athlete' && m.pending ? 'Once they join you can add more teams' : 'Choose which teams they see'}>{teamsLabel(m, teams)}</button>
       {me ? <span /> : <button className="icon-btn" aria-label={`Remove ${who(m)}`} onClick={async () => { if (await H.confirm(m.pending ? 'Delete this invite link?' : 'Remove access?', m.pending ? `The link for ${who(m)} will stop working.` : `${who(m)} will no longer see ${org.name}.`, m.pending ? 'Delete link' : 'Remove')) act(() => H.api.removeMember(org.id, m), 'Removed'); }}><Icon n="x" /></button>}
     </div>; })}</div>}
     {list && teams.length > 0 && <TeamLinks org={org} teams={teams} list={list} joinLink={joinLink} reload={load} />}
@@ -134,6 +136,39 @@ function MemberTeams({ m, teams, close, onSave }) {
   const [v, setV] = useState(m.teams ? [...m.teams] : null);
   return <Modal title={`Teams for ${who(m)}`} onClose={close} actions={<><button className="btn" onClick={close}>Cancel</button><button className="btn primary" onClick={() => { if (v && !v.length) { H.toast('Switch on at least one team, or All teams.'); return; } close(); onSave(v); }}>Save</button></>}>
     <TeamPick teams={teams} value={v} onChange={setV} />
+  </Modal>;
+}
+
+const nameKey = (s) => String(s || '').toLowerCase().replace(/[^a-zà-ÿ0-9]/g, '');
+/** An athlete's teams: their own team stays on; on each extra team, which roster player they are
+ *  (so their self-assessment and chat name work there), matched by name when switched on. */
+function AthleteTeams({ m, teams, close, onSave }) {
+  const H = useHub();
+  const [rosters, setRosters] = useState(null);
+  const [on, setOn] = useState(() => Object.fromEntries((m.teams || []).map((id) => [id, (m.links || {})[id] || ''])));
+  useEffect(() => {
+    Promise.all(teams.map((t) => H.api.listPlayers(t.id).then((l) => [t.id, l.filter((p) => p.active !== false || p.id === m.player_id || Object.values(m.links || {}).includes(p.id)).sort((a, b) => a.name.localeCompare(b.name))])))
+      .then((r) => setRosters(Object.fromEntries(r))).catch((e) => { setRosters({}); H.toast('Could not load the rosters: ' + e.message); });
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  const home = rosters && teams.find((t) => (rosters[t.id] || []).some((p) => p.id === m.player_id));
+  const me = home && rosters[home.id].find((p) => p.id === m.player_id);
+  const flip = (id) => setOn((o) => {
+    const n = { ...o }; if (id in n) { delete n[id]; return n; }
+    const match = me && (rosters[id] || []).find((p) => nameKey(p.name) === nameKey(me.name));
+    n[id] = match ? match.id : ''; return n;
+  });
+  const save = () => { close(); onSave(Object.entries(on).filter(([id]) => !home || id !== home.id).map(([team, player]) => ({ team, player: player || null }))); };
+  return <Modal title={`Teams for ${me ? me.name : who(m)}`} onClose={close} actions={<><button className="btn" onClick={close}>Cancel</button><button className="btn primary" disabled={!rosters} onClick={save}>Save</button></>}>
+    <div className="muted small">They see each team switched on here with athlete access. On each extra team, pick which player they are on that roster so their self-assessment and chat name work there too.</div>
+    {!rosters ? <div className="muted small">Loading…</div> : <div className="ath-teams">{teams.map((t) => {
+      const isHome = home && t.id === home.id, checked = isHome || t.id in on, list = rosters[t.id] || [];
+      return <div key={t.id} className="ath-team">
+        <label><input type="checkbox" role="switch" className="sw" checked={checked} disabled={isHome} onChange={() => flip(t.id)} /> {t.name}</label>
+        {isHome ? <span className="muted small">Their own team{me ? ` · ${me.name}` : ''}</span>
+          : checked && <select className="select" value={on[t.id]} aria-label={`Who they are on ${t.name}`} onChange={(e) => setOn((o) => ({ ...o, [t.id]: e.target.value }))}>
+            <option value="">Not on this roster (sees the team only)</option>
+            {list.map((p) => <option key={p.id} value={p.id}>{p.num ? `#${p.num} ` : ''}{p.name}</option>)}</select>}
+      </div>; })}</div>}
   </Modal>;
 }
 

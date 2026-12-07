@@ -289,6 +289,8 @@ export const api = {
     return null;
   },
   async setMemberTeams(orgId, m, teams) { const x = (db.members[orgId] || []).find((y) => same(y, m)); if (x) x.teams = teams && teams.length ? teams : null; save(); },
+  async setAthleteTeams(orgId, m, links) { const x = (db.members[orgId] || []).find((y) => same(y, m)); if (!x) return; const home = db.teams.find((t) => t.org_id === orgId && (D(t.id).players || []).some((p) => p.id === x.player_id));
+    const l = links.filter((k) => !home || k.team !== home.id); x.teams = [...(home ? [home.id] : []), ...l.map((k) => k.team)]; x.links = Object.fromEntries(l.filter((k) => k.player).map((k) => [k.team, k.player])); save(); },
   async setMemberRole(orgId, m, role) { const x = (db.members[orgId] || []).find((y) => same(y, m)); if (x) x.role = role; save(); },
   async removeMember(orgId, m) { db.members[orgId] = (db.members[orgId] || []).filter((y) => !same(y, m)); save(); },
 
