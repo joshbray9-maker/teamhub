@@ -1,13 +1,14 @@
-// Master schedule (team view): every team in this team's organization on one week, with the
-// organization's time slots as rows (lib/slots.js) and games, practices, events and gym days in
-// them. Gym days take their time from S&C, else the organization's rotation (BCS); anything
-// without a time sits in "Time not set". Coaches can change it by hand: click an item to move,
-// retime or remove it, or click an empty spot to add gym, a practice or an event there.
-import { useEffect, useState } from 'react';
+// Master schedule (team view): every team in this team's organization on one week, drawn on an
+// hourly grid: each game, practice, event and gym day is a block as long as it lasts (one hour
+// when it has no end time), coloured by team, side by side where they overlap. Gym days take
+// their time from S&C, else the organization's rotation (BCS); anything without a time sits in
+// "No time" at the top. Coaches change it by hand: drag a block to another time or day, click it
+// to retime or remove it, or click an empty hour to add gym, a practice or an event there.
+import { useEffect, useRef, useState } from 'react';
 import { useHub } from '../lib/hub.jsx';
 import { fmtDate, fmtTime, fromISO, todayISO, MON, DOW, ORG_PAL, store } from '../lib/util.js';
 import { mondayOf, addDays, INT } from '../lib/sc.js';
-import { orgSlots, weekItems, weekGrid, gymWrites, fmtSpan } from '../lib/slots.js';
+import { orgSlots, weekItems, weekGrid, gymWrites, fmtSpan, dayLanes, hourRange, toHHMM } from '../lib/slots.js';
 import { FREQS, MAX_REPEATS, repeatDates, laterLike, usedThemes } from '../lib/repeat.js';
 import { readScheduleImage, gridMonday, gridSessions } from '../lib/ocrSchedule.js';
 import { IBadge } from './SC.jsx';
@@ -28,12 +29,29 @@ export default function MasterWeek() {
   // cells show "U16 Hockey" rather than "BCS U16 Hockey": the org is already in the heading
   const strip = (n) => { const o = org ? org.name.trim() : ''; return o && n.toLowerCase().startsWith(o.toLowerCase() + ' ') ? n.slice(o.length + 1) : n; };
   const slots = orgSlots(org), colorOf = (t) => ORG_PAL[teams.findIndex((x) => x.id === t.id) % ORG_PAL.length];
-  const items = data ? weekItems(teams, data, mk, colorOf, org).filter((x) => !off.has(x.tid) && !off.has(x.kind)) : [];
+  // a block that was just dragged shows at its new spot until the save and reload finish
+  const [moved, setMoved] = useState({});
+  const all = data ? weekItems(teams, data, mk, colorOf, org) : [];
+  const items = all.filter((x) => !off.has(x.tid) && !off.has(x.kind)).map((x) => (moved[x.key] ? { ...x, ...moved[x.key] } : x));
   const g = weekGrid(items, slots, mk);
-  const label = (r) => r.slot ? `${fmtTime(r.slot[0])} – ${fmtTime(r.slot[1])}` : r.key === 'other' ? 'Other times' : 'Time not set';
   const ctx = { teams, org, slots, data, themes: data ? usedThemes(teams, data) : [], strip, colorOf, done: async (tid) => { await load(); if (tid === H.team.id) H.reloadTeam().catch(() => {}); } };
   const openItem = (x) => H.openDialog((c) => <ItemDialog x={x} ctx={ctx} close={c} />);
   const addAt = (date, slot) => H.isCoach && H.openDialog((c) => <AddDialog date={date} time={slot ? slot[0] : ''} end={slot ? slot[1] : ''} ctx={ctx} close={c} />);
+  // drag and drop: same length, new day and start time. Gym moves through the team's S&C calendar.
+  const moveItem = async (x, date, time, end) => {
+    // a team has one S&C day per date: don't drop a gym block on a day that already has its gym
+    if (x.kind === 'gym' && date !== x.date && all.some((y) => y.kind === 'gym' && y.tid === x.tid && y.date === date)) {
+      H.toast(`${strip(x.team)} already has gym on ${fmtDate(date)}. Open it to change that one first.`); return;
+    }
+    setMoved((m) => ({ ...m, [x.key]: { date, time, end } }));
+    try {
+      if (x.kind === 'gym') { const team = teams.find((t) => t.id === x.tid); for (const [d, v] of gymWrites(x, { date, time, end, theme: x.sc ? x.title : '', intensity: x.intensity }, org, team)) await H.api.saveScDay(x.tid, d, v); }
+      else await H.api.saveEvents(x.tid, [{ ...x.ev, date, time, end_time: end }]);
+      H.toast(`${strip(x.team)} moved to ${fmtDate(date)}, ${fmtTime(time)}`);
+    } catch (e) { H.toast(/permission|row-level|policy/i.test(e.message || '') ? 'You have view-only access for that team.' : 'Could not move it. ' + e.message); }
+    await ctx.done(x.tid);
+    setMoved((m) => { const n = { ...m }; delete n[x.key]; return n; });
+  };
   return <>
     <PageHead title="Master schedule" actions={<>{H.isCoach && <button className="btn" disabled={!data} onClick={() => H.openDialog((c) => <ShotDialog mk={mk} ctx={ctx} close={c} onWeek={setMk} />)}><Icon n="plus" /> From screenshot</button>}
       <button className="btn" onClick={() => window.print()}><Icon n="clipboard" /> Print</button></>} />
@@ -43,23 +61,12 @@ export default function MasterWeek() {
     </div>
     <section className="card">
       <div className="card-head"><div><h2>Week of {short(mk)} – {short(addDays(mk, 6))}</h2>
-        <span className="muted small">{org ? org.name : ''}{slots ? '' : ' · no time slots set for this organization, so everything is listed by time'}{H.isCoach ? ' · click an item to change it, or an empty spot to add one' : ''}</span></div>
+        <span className="muted small">{org ? org.name : ''}{H.isCoach ? ' · drag a block to move it, click it to change it, or click an empty hour to add one' : ''}</span></div>
         <div className="cal-nav no-print"><button className="icon-btn" onClick={() => setMk(addDays(mk, -7))} aria-label="Previous week"><Icon n="chevl" /></button>
           <button className="btn sm ghost" onClick={() => setMk(mondayOf(today))}>This week</button>
           <button className="icon-btn" onClick={() => setMk(addDays(mk, 7))} aria-label="Next week"><Icon n="chev" /></button></div></div>
-      {!data ? <div className="loading">Loading…</div> : <div className="tbl-wrap"><table className="mw-grid">
-        <thead><tr><th className="mw-slot">Time</th>{g.days.map((d) => <th key={d} className={d === today ? 'today' : ''}>{DOW[fromISO(d).getDay()]} <b>{fromISO(d).getDate()}</b></th>)}</tr></thead>
-        <tbody>{(g.rows.length ? g.rows : [{ key: 'empty', cells: g.days.map(() => []) }]).map((r) => <tr key={r.key} className={typeof r.key === 'string' ? 'mw-extra' : ''}>
-          <th className="mw-slot" scope="row">{r.key === 'empty' ? '—' : label(r)}</th>
-          {r.cells.map((c, i) => <td key={i} className={`${g.days[i] === today ? 'today' : ''} ${H.isCoach ? 'mw-edit' : ''}`} onClick={(e) => { if (e.target === e.currentTarget) addAt(g.days[i], r.slot); }}>
-            {c.map((x) => <button type="button" key={x.key} className={`mw-item ${x.kind} ${x.tid === H.team.id ? 'me' : ''}`} style={{ borderLeftColor: x.color }} onClick={() => openItem(x)}
-              title={[x.team, x.title, fmtSpan(x.time, x.end), x.venue].filter(Boolean).join(' · ')}>
-              <span className="mw-team" style={{ color: x.color }}>{strip(x.team)}</span>
-              <span className="mw-title"><span className={`mw-kind ${x.kind}`} />{x.title}</span>
-              {x.time && (!r.slot || x.time.slice(0, 5) !== r.slot[0] || (x.end && x.end !== r.slot[1])) && <span className="muted small">{fmtSpan(x.time, x.end)}</span>}
-            </button>)}
-            {H.isCoach && <button type="button" className="mw-add no-print" onClick={() => addAt(g.days[i], r.slot)} aria-label={`Add on ${fmtDate(g.days[i])}${r.slot ? ' at ' + fmtTime(r.slot[0]) : ''}`}><Icon n="plus" /></button>}
-          </td>)}</tr>)}</tbody></table></div>}
+      {!data ? <div className="loading">Loading…</div> : <WeekTimes days={g.days} items={items} today={today} coach={H.isCoach} me={H.team.id} strip={strip}
+        onOpen={openItem} onAdd={(d, t, e) => addAt(d, [t, e])} onMove={moveItem} />}
       {data && !items.length && <p className="muted small" style={{ margin: '10px 0 0' }}>Nothing scheduled this week for the teams shown.</p>}
       <p className="muted small mw-foot">Gym days come from each team's S&C calendar; a gym day without its own time uses the organization's rotation{org && /bcs/i.test(org.slug || org.name) ? ' (Mon: basketball 3:30, U18 4:45, U16 6:00 · Tue & Wed: U16 3:30, U18 4:45, basketball 6:00)' : ''}. Changes made here save to that team's S&C calendar or schedule.</p>
     </section>
@@ -78,6 +85,61 @@ export function TimePick({ time, end = '', set, slots }) {
 }
 /** A toast message when an interval is backwards, else ''. */
 export const spanError = (time, end) => (time && end && end <= time ? 'The end time has to be after the start time.' : '');
+
+const HR = 48;   // pixels per hour
+/** The hourly week: a column per day, blocks as long as each item lasts. Coaches drag blocks
+ *  (15-minute steps, any day of the week); games come from the league and stay where they are. */
+function WeekTimes({ days, items, today, coach, me, strip, onOpen, onAdd, onMove }) {
+  const [drag, setDrag] = useState(null), cols = useRef([]);
+  const [h0, h1] = hourRange(items);
+  const byDay = days.map((d) => items.filter((x) => x.date === d));
+  const can = (x) => coach && x.kind !== 'game';
+  const top = (m) => ((m - h0 * 60) / 60) * HR;
+  const down = (e, x, s, end, di) => {
+    if (!can(x) || e.button !== 0) return;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    setDrag({ x, di0: di, s0: s, len: end - s, px: e.clientX, py: e.clientY, di, s, moved: false });
+  };
+  const move = (e) => {
+    if (!drag || (!drag.moved && Math.hypot(e.clientX - drag.px, e.clientY - drag.py) < 5)) return;
+    const s = Math.min(Math.max(h0 * 60, drag.s0 + Math.round(((e.clientY - drag.py) / HR) * 4) * 15), h1 * 60 - 15);
+    const di = cols.current.findIndex((c) => { if (!c) return false; const r = c.getBoundingClientRect(); return e.clientX >= r.left && e.clientX < r.right; });
+    setDrag({ ...drag, moved: true, s, di: di >= 0 ? di : drag.di });
+  };
+  const up = () => {
+    if (!drag) return; const d = drag; setDrag(null);
+    if (!d.moved) { onOpen(d.x); return; }
+    if (d.di !== d.di0 || d.s !== d.s0) onMove(d.x, days[d.di], toHHMM(d.s), d.x.end ? toHHMM(d.s + d.len) : '');
+  };
+  const block = (x, extra = {}) => <>
+    <span className="mw-team" style={{ color: x.color }}>{strip(x.team)}</span>
+    <span className="mw-title"><span className={`mw-kind ${x.kind}`} />{x.title}</span>
+    {x.time && <span className="mw-when">{extra.when || fmtSpan(x.time.slice(0, 5), x.end)}</span>}</>;
+  const tint = (x) => ({ borderLeftColor: x.color, background: `color-mix(in oklab, ${x.color} 16%, var(--surface))` });
+  const untimed = byDay.map((l) => l.filter((x) => !x.time));
+  const hours = []; for (let h = h0; h < h1; h++) hours.push(h);
+  return <div className="tbl-wrap"><div className="mwt">
+    <div className="mwt-row mwt-head"><div />{days.map((d) => <div key={d} className={d === today ? 'today' : ''}>{DOW[fromISO(d).getDay()]} <b>{fromISO(d).getDate()}</b></div>)}</div>
+    {untimed.some((l) => l.length) && <div className="mwt-row mwt-allday"><div className="mwt-lab">No time</div>{untimed.map((l, i) => <div key={i} className={days[i] === today ? 'today' : ''}>
+      {l.map((x) => <button type="button" key={x.key} className={`mw-item ${x.kind} ${x.tid === me ? 'me' : ''}`} style={tint(x)} onClick={() => onOpen(x)} title={[x.team, x.title].join(' · ')}>{block(x)}</button>)}</div>)}</div>}
+    <div className="mwt-row mwt-body" style={{ height: (h1 - h0) * HR, '--hr': HR + 'px' }}>
+      <div className="mwt-hours">{hours.map((h) => <span key={h} style={{ top: (h - h0) * HR }}>{fmtTime(toHHMM(h * 60))}</span>)}</div>
+      {days.map((d, i) => <div key={d} ref={(el) => { cols.current[i] = el; }} className={`mwt-col ${d === today ? 'today' : ''} ${coach ? 'mw-edit' : ''}`}
+        onClick={(e) => { if (!coach || e.target !== e.currentTarget) return; const h = h0 + Math.floor((e.clientY - e.currentTarget.getBoundingClientRect().top) / HR); onAdd(d, toHHMM(h * 60), toHHMM(Math.min(h + 1, 24) * 60 - (h === 23 ? 1 : 0))); }}>
+        {dayLanes(byDay[i]).map(({ x, s, e, lane, lanes }) => {
+          const from = drag && drag.moved && drag.x.key === x.key;
+          return <button type="button" key={x.key} className={`mw-item mwt-item ${x.kind} ${x.tid === me ? 'me' : ''} ${can(x) ? 'drag' : ''} ${from ? 'from' : ''}`}
+            style={{ ...tint(x), top: top(s) + 1, height: Math.max(20, ((e - s) / 60) * HR - 2), left: `calc(${(lane / lanes) * 100}% + 2px)`, width: `calc(${100 / lanes}% - 4px)` }}
+            onPointerDown={(ev) => down(ev, x, s, e, i)} onPointerMove={move} onPointerUp={up} onPointerCancel={() => setDrag(null)}
+            onClick={(ev) => { if (!can(x) || ev.detail === 0) onOpen(x); }}
+            title={[x.team, x.title, fmtSpan(x.time.slice(0, 5), x.end), x.venue].filter(Boolean).join(' · ') + (can(x) ? ' · drag to move' : '')}>{block(x)}</button>;
+        })}
+        {drag && drag.moved && drag.di === i && <div className={`mw-item mwt-item mwt-ghost ${drag.x.kind}`} style={{ ...tint(drag.x), top: top(drag.s) + 1, height: Math.max(20, (drag.len / 60) * HR - 2), left: 2, width: 'calc(100% - 4px)' }}>
+          {block(drag.x, { when: fmtSpan(toHHMM(drag.s), drag.x.end ? toHHMM(drag.s + drag.len) : '') })}</div>}
+      </div>)}
+    </div>
+  </div></div>;
+}
 
 function ItemDialog({ x, ctx, close }) {
   const H = useHub(); const team = ctx.teams.find((t) => t.id === x.tid);

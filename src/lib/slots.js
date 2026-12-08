@@ -106,3 +106,31 @@ export function gymWrites(item, change, org, team) {
   if (change.date === item.date) return [[item.date, val]];
   return [[change.date, val], [item.date, vacate(item.date, item.sc)]];
 }
+
+// ---------- hourly week view ----------
+const toMin = (t) => { const [h, m] = String(t || '').slice(0, 5).split(':').map(Number); return h * 60 + (m || 0); };
+export const toHHMM = (m) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+/** [start, end) in minutes of a timed item; without an end time it covers one hour. */
+export function spanOf(x) { const s = toMin(x.time), e = x.end ? toMin(x.end) : 0; return [s, e > s ? e : Math.min(s + 60, 24 * 60)]; }
+/** Hours shown: 7 am to 9 pm, widened to fit anything earlier or later. */
+export function hourRange(items) {
+  let a = 7, b = 21;
+  items.filter((x) => x.time).forEach((x) => { const [s, e] = spanOf(x); a = Math.min(a, Math.floor(s / 60)); b = Math.max(b, Math.ceil(e / 60)); });
+  return [a, Math.min(24, b)];
+}
+/** One day's timed items placed side by side where they overlap: [{ x, s, e, lane, lanes }].
+ *  Items that overlap (directly or through a chain) share a group and split its width. */
+export function dayLanes(items) {
+  const list = items.filter((x) => x.time).map((x) => { const [s, e] = spanOf(x); return { x, s, e, lane: 0, lanes: 1 }; })
+    .sort((a, b) => a.s - b.s || b.e - a.e);
+  let group = [], groupEnd = -1;
+  const close = () => { const n = Math.max(...group.map((g) => g.lane)) + 1; group.forEach((g) => { g.lanes = n; }); group = []; groupEnd = -1; };
+  for (const it of list) {
+    if (group.length && it.s >= groupEnd) close();
+    const busy = new Set(group.filter((g) => g.e > it.s).map((g) => g.lane));
+    let l = 0; while (busy.has(l)) l++;
+    it.lane = l; group.push(it); groupEnd = Math.max(groupEnd, it.e);
+  }
+  if (group.length) close();
+  return list;
+}
