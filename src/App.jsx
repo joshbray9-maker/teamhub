@@ -19,6 +19,7 @@ import Spectators from './pages/Spectators.jsx';
 import MyProfile from './pages/MyProfile.jsx';
 import InjuredCard from './components/InjuredCard.jsx';
 import OrgSchedule from './pages/OrgSchedule.jsx';
+import { GameForm, EventForm } from './components/Dialogs.jsx';
 import MasterWeek from './pages/MasterWeek.jsx';
 import AllTeamsSC from './pages/AllTeamsSC.jsx';
 import PlayerInfo from './pages/PlayerInfo.jsx';
@@ -44,7 +45,10 @@ function Page() {
   if (H.viewOrg) {
     const ts = H.orgTeams(H.viewOrg.id);
     if (ts.length) return <OrgSchedule key={H.viewOrg.id} orgKey={H.viewOrg.id} orgName={H.viewOrg.name} teams={ts} data={H.orgData} openDialog={H.openDialog}
-      onOpenTeam={(id) => { H.selectTeam(id); H.go('home'); }} />;
+      onOpenTeam={(id) => { H.selectTeam(id); H.go('home'); }}
+      // coaches and admins of that team: open it and edit the game or event there (check = only ask)
+      onEdit={(x, check) => { const tm = ts.find((y) => y.id === x.tid), r = H.roleOf(tm); if (r !== 'admin' && r !== 'coach') return false; if (check) return true;
+        H.selectTeam(x.tid); H.go('home'); H.openDialog((c) => (x.kind === 'game' ? <GameForm g={x.raw} close={c} /> : <EventForm e={x.raw} close={c} />)); return true; }} />;
   }
   const t = H.team;
   if (!t) {

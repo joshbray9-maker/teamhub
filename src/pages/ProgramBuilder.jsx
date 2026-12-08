@@ -14,7 +14,7 @@ import { store } from '../lib/util.js';
 import {
   META_NAME, MAX_WEEKS, PALETTES, paletteOf, clone, setPlan, isBlocked, blankRow, trainingDay, regenDay, addWeek, removeWeek, move, uniqueFolder,
   countExercises, fileName, guessName, fromRows, fingerprint, changes, metaData, newTeam, newProgram, moveProgram, moveToTeam,
-  mergeBackup, toBackup,
+  mergeBackup, toBackup, restText,
 } from '../lib/pb/model.js';
 import { parsePages } from '../lib/pb/importer.js';
 import { exportPdf } from '../lib/pb/pdf.js';
@@ -353,11 +353,13 @@ const watch = (el) => {
   if (resizer) resizer.observe(el);
   return () => resizer && resizer.unobserve(el);
 };
-function In({ v, set, cls = '', ph }) {
+// clean: tidies what was typed when the box is left (e.g. a typed "R:" in front of a rest time)
+function In({ v, set, cls = '', ph, clean }) {
   const ref = useRef(null);
   useLayoutEffect(() => { fitHeight(ref.current); return watch(ref.current); }, []);
   return <textarea ref={ref} rows={1} className={cls} defaultValue={v} placeholder={ph || ''} aria-label={ph}
     onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); e.currentTarget.blur(); } }}
+    onBlur={clean && ((e) => { const x = clean(e.target.value); if (x !== e.target.value) { e.target.value = x; fitHeight(e.target); set(x); } })}
     onChange={(e) => { const x = e.target.value.replace(/\r?\n/g, ' '); if (x !== e.target.value) e.target.value = x; fitHeight(e.target); set(x); }} />;
 }
 function Day({ d, di, nd, typed, act, pdf, del, days }) {
@@ -382,7 +384,7 @@ function Day({ d, di, nd, typed, act, pdf, del, days }) {
         {d.weeks.map((w, wi) => <td key={wi} className="wk"><In cls="wkl" v={w} ph="Week" set={ed((v) => { d.weeks[wi] = v; })} /><span className="wks">set boxes: load or tick</span></td>)}</tr>
       {d.sections.map((s, si) => [
         <tr key={'s' + si} className="s-row"><td colSpan={nw + 1}><div className="s-in"><In cls="stl" v={s.title} ph="Section name" set={ed((v) => { s.title = v; })} />
-          <span className="rl">Rest:</span><In cls="srest" v={s.rest} ph="per exercise" set={ed((v) => { s.rest = v; })} />
+          <span className="rl">R:</span><In cls="srest" v={s.rest} ph="rest, per exercise" clean={restText} set={ed((v) => { s.rest = restText(v); })} />
           <div className="acts">{ab('+ Exercise', 'Add an exercise at the end of this section', () => act(() => { s.rows.push(blankRow(nw)); }))}
             <select className="pb-ab pb-n" value="" title="Add several exercises at the end of this section" aria-label="Add several exercises"
               onChange={(e) => { const n = +e.target.value; if (n) act(() => { for (let i = 0; i < n; i++) s.rows.push(blankRow(nw)); }); }}>
@@ -391,7 +393,7 @@ function Day({ d, di, nd, typed, act, pdf, del, days }) {
             {ab('✕', 'Delete section', () => act(() => { d.sections.splice(si, 1); }))}</div></div></td></tr>,
         ...s.rows.map((r, ri) => <tr key={si + '-' + ri} className={`e-row ${ri % 2 ? 'alt' : ''}`}>
           <td className="nmc"><div className="nm"><In cls="nmi" v={r.name} ph="Exercise name" set={ed((v) => { r.name = v; })} />
-            <div className="meta"><In v={r.tempo} ph="tempo" set={ed((v) => { r.tempo = v; })} /><span>·</span><In v={r.rest} ph="rest" set={ed((v) => { r.rest = v; })} /></div></div>
+            <div className="meta"><In v={r.tempo} ph="tempo" set={ed((v) => { r.tempo = v; })} /><span>·</span><span className="rk">R:</span><In v={r.rest} ph="rest" clean={restText} set={ed((v) => { r.rest = restText(v); })} /></div></div>
             <div className="acts ra">{ab('↑', 'Move up', () => act(() => { move(s.rows, ri, -1); }), ri === 0)}{ab('↓', 'Move down', () => act(() => { move(s.rows, ri, 1); }), ri === s.rows.length - 1)}
               {ab('+', 'Insert a blank exercise below', () => act(() => { s.rows.splice(ri + 1, 0, blankRow(nw)); }))}
               {ab('⧉', 'Duplicate row', () => act(() => { s.rows.splice(ri + 1, 0, clone(r)); }))}{ab('✕', 'Delete row', () => act(() => { s.rows.splice(ri, 1); }))}</div></td>

@@ -33,7 +33,7 @@ export default function AthleteReports() {
   if (!roster || !tests) return <><PageHead title="Athlete reports" /><div className="loading">Loading…</div></>;
   const p = pid && roster.find((x) => x.id === pid);
   if (p && edit) return <AthleteTesting key={p.id} p={p} tests={tests} prof={testProfile(t, H.orgOf(t))} back={() => setEdit(false)} onSaved={load} />;
-  if (p) return <Report p={p} photo={photos[p.photo]} tests={tests} assess={assess} reloadAssess={loadAssess} back={() => setPid(null)} onEdit={() => setEdit(true)} />;
+  if (p) return <Report p={p} photo={photos[p.photo]} tests={tests} reload={load} assess={assess} reloadAssess={loadAssess} back={() => setPid(null)} onEdit={() => setEdit(true)} />;
   const when = Object.fromEntries(tests.sessions.map((s) => [s.id, s.tested_on]));
   const stats = (id) => { const d = tests.results.filter((r) => r.player_id === id && when[r.session_id]).map((r) => when[r.session_id]).sort(); return { n: d.length, last: d[d.length - 1] }; };
   const list = roster.filter((x) => !q.trim() || `${x.num} ${x.name} ${x.position}`.toLowerCase().includes(q.trim().toLowerCase()));
@@ -51,9 +51,15 @@ export default function AthleteReports() {
   </>;
 }
 
-function Report({ p, photo, tests, assess, reloadAssess, back, onEdit }) {
+function Report({ p, photo, tests, assess, reloadAssess, back, onEdit, reload }) {
   const H = useHub(); const M = useMetrics(); const t = H.team; const prof = testProfile(t, H.orgOf(t)); const today = todayISO();
   const [preset, setPreset] = useState('season');
+  // a coach changed one test result from a chart point: the athlete's other results that day stay
+  const savePoint = (sid, k, v) => {
+    const r = tests.results.find((x) => x.session_id === sid && x.player_id === p.id); const values = { ...(r ? r.values : {}) };
+    if (v === '') delete values[k]; else values[k] = Number(v);
+    H.api.saveTestResults(t.id, sid, [{ player_id: p.id, values }]).then(() => { H.toast('Saved'); reload(); }).catch((e) => H.toast('Could not save: ' + e.message));
+  };
   const [custom, setCustom] = useState(() => reportRange('season', today, tests.teamFrom));
   const range = preset === 'custom' ? custom : reportRange(preset, today, tests.teamFrom);
   const h = useMemo(() => athleteHistory(tests.sessions, tests.results, tests.teamFrom, p.id, range.from, range.to, prof), [tests, p.id, range.from, range.to, prof]);
@@ -86,7 +92,7 @@ function Report({ p, photo, tests, assess, reloadAssess, back, onEdit }) {
             <td className="num tnum">{tm ? fmt(x.k, tm.median) : '—'}{tm && <div className="muted small">{fmtDate(tm.date)}</div>}</td>
             <td className="num tnum muted">{x.pts.length}</td></tr>; })}</tbody></table></div>
       </section>
-      <div className="ar-charts">{h.tests.map((x) => <Chart key={x.k} x={x} m={M[x.k]} />)}</div>
+      <div className="ar-charts">{h.tests.map((x) => <Chart key={x.k} x={x} m={M[x.k]} onSave={H.isCoach ? savePoint : null} />)}</div>
       <section className="card ar-sec">
         <div className="card-head"><h2>All results</h2>{h.days.some((d) => d.individual) && <span className="muted small">* individual testing day</span>}</div>
         <div className="tbl-wrap"><table className="tbl ar-all"><thead><tr><th>Date</th>{cols.map((k) => <th key={k} className="num">{M[k].label}</th>)}</tr></thead>
@@ -104,7 +110,8 @@ function Report({ p, photo, tests, assess, reloadAssess, back, onEdit }) {
 }
 
 /* One test over time: the athlete (solid) and the team median (dashed). */
-function Chart({ x, m }) {
+function Chart({ x, m, onSave }) {
+  const [sel, setSel] = useState(null);   // the point a coach clicked: its value is edited under the chart
   const W = 300, Ht = 120, L = 34, R = 8, T = 10, B = 20;
   const dates = [...new Set([...x.pts.map((p) => p.date), ...x.team.map((p) => p.date)])].sort();
   const vals = [...x.pts.map((p) => p.value), ...x.team.map((p) => p.median)];
@@ -119,9 +126,13 @@ function Chart({ x, m }) {
       {x.team.length > 1 && <polyline points={line(x.team, 'median')} fill="none" stroke="var(--muted)" strokeWidth="1.5" strokeDasharray="4 3" />}
       {x.team.map((p) => <circle key={'t' + p.date} cx={xp(p.date)} cy={yp(p.median)} r="2.5" fill="var(--muted)"><title>{`Team median ${fmtDate(p.date)}: ${fmt(x.k, p.median)}`}</title></circle>)}
       {x.pts.length > 1 && <polyline points={line(x.pts, 'value')} fill="none" stroke="var(--team)" strokeWidth="2.2" />}
-      {x.pts.map((p, i) => <circle key={i} cx={xp(p.date)} cy={yp(p.value)} r="3.5" fill="var(--team)"><title>{`${fmtDate(p.date)}: ${fmt(x.k, p.value)} ${m.unit}`}</title></circle>)}
+      {x.pts.map((p, i) => <circle key={i} cx={xp(p.date)} cy={yp(p.value)} r={sel === p ? 5.5 : 3.5} fill="var(--team)" className={onSave ? 'ar-pt' : undefined}
+        onClick={onSave ? () => setSel(sel === p ? null : p) : undefined}><title>{`${fmtDate(p.date)}: ${fmt(x.k, p.value)} ${m.unit}`}</title></circle>)}
       <text x={L} y={Ht - 5} className="ax">{fmtDate(dates[0]).replace(/^\w+ /, '')}</text>{dates.length > 1 && <text x={W - R} y={Ht - 5} className="ax" textAnchor="end">{fmtDate(dates[dates.length - 1]).replace(/^\w+ /, '')}</text>}
     </svg>
-    <div className="muted small"><span className="ar-key me" /> athlete <span className="ar-key tm" /> team median</div>
+    {sel && onSave && <form className="ar-pt-edit" onSubmit={(e) => { e.preventDefault(); const v = e.target.v.value.trim(); if (v === '' || Number.isFinite(Number(v))) { onSave(sel.sid, x.k, v); setSel(null); } }}>
+      <span className="small">{fmtDate(sel.date)}</span><input name="v" className="input" type="number" step="any" defaultValue={sel.value} autoFocus onFocus={(e) => e.target.select()} aria-label={`${m.long} on ${fmtDate(sel.date)}`} onKeyDown={(e) => { if (e.key === 'Escape') setSel(null); }} />
+      <span className="muted small">{m.unit}</span><button className="btn sm primary">Save</button><button type="button" className="btn sm ghost" onClick={() => setSel(null)}>Cancel</button></form>}
+    <div className="muted small"><span className="ar-key me" /> athlete <span className="ar-key tm" /> team median{onSave ? ' · click a point to change its result' : ''}</div>
   </section>;
 }

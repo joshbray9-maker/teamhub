@@ -46,26 +46,42 @@ export default function DataCenter() {
               <label className="small" style={{ display: 'flex', gap: 6, alignItems: 'center' }} title="Shared tables are visible to everyone in the organization, including viewers"><input type="checkbox" className="cb" checked={!!cur.shared} onChange={(e) => save({ ...cur, shared: e.target.checked }, e.target.checked ? 'Shared with the organization' : 'Now coaches and admins only')} /> Shared</label>
               <button className="btn sm" onClick={() => H.openDialog((c) => <Details d={cur} close={c} onSave={(x) => save(x, 'Saved')} />)}><Icon n="edit" /> Edit</button>
               <button className="btn sm danger" onClick={() => del(cur)}><Icon n="trash" /> Delete</button></div>}</div>
-          <DataTable d={cur} roster={roster} />
+          <DataTable d={cur} roster={roster} onSave={H.isCoach ? (x) => save(x) : null} />
         </section>}
       </div>}
   </>;
 }
 
-/** The uploaded table, sortable by any column; a name column links to the roster. */
-function DataTable({ d, roster }) {
+/** The uploaded table, sortable by any column; a name column links to the roster. With onSave
+ *  (coaches), a click on a cell or heading edits it in place, and rows can be added or removed. */
+function DataTable({ d, roster, onSave }) {
+  const H = useHub();
   const [sort, setSort] = useState(null); // {i, dir}
-  useEffect(() => setSort(null), [d.id]);
+  const [ed, setEd] = useState(null);     // the cell being edited: { r (row index in d.rows, -1 = heading), i }
+  useEffect(() => { setSort(null); setEd(null); }, [d.id]);
+  const commit = (r, i, v) => {
+    setEd(null); const old = r < 0 ? d.columns[i] : (d.rows[r] || [])[i] || ''; if (v === old) return;
+    if (r < 0) onSave({ ...d, columns: d.columns.map((c, j) => (j === i ? v.trim() || c : c)) });
+    else onSave({ ...d, rows: d.rows.map((row, k) => (k === r ? d.columns.map((_, j) => (j === i ? v : row[j] || '')) : row)) });
+  };
+  const box = (r, i, v) => <input className="input dc-in" autoFocus defaultValue={v} aria-label="Edit cell"
+    onBlur={(e) => commit(r, i, e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') e.target.blur(); else if (e.key === 'Escape') { e.target.value = v; setEd(null); } }} />;
+  const delRow = async (r) => { if (await H.confirm('Remove this row?', 'It is removed from the table.', 'Remove')) onSave({ ...d, rows: d.rows.filter((_, k) => k !== r) }); };
   const nameCol = d.columns.findIndex((c) => fieldFor(c) === 'name');
   const byName = new Map(roster.map((p) => [nameKey(p.name), p]));
   const num = (v) => { const x = parseFloat(String(v).replace(',', '.')); return isNaN(x) ? null : x; };
-  let rows = d.rows;
-  if (sort) rows = [...rows].sort((a, b) => { const x = num(a[sort.i]), y = num(b[sort.i]); const c = x !== null && y !== null ? x - y : String(a[sort.i] || '').localeCompare(String(b[sort.i] || '')); return sort.dir * c; });
-  return <div className="tbl-wrap dc-tbl"><table className="tbl">
-    <thead><tr>{d.columns.map((c, i) => <th key={i} className="click" onClick={() => setSort((s) => (s && s.i === i ? { i, dir: -s.dir } : { i, dir: 1 }))}>{c}{sort && sort.i === i ? (sort.dir > 0 ? ' ▲' : ' ▼') : ''}</th>)}</tr></thead>
-    <tbody>{rows.map((r, k) => <tr key={k}>{d.columns.map((_, i) => { const v = r[i] || ''; const p = i === nameCol && byName.get(nameKey(v));
-      return <td key={i} className={num(v) !== null ? 'num tnum' : ''}>{v}{p && <> <InjuryFlag p={p} /></>}</td>; })}</tr>)}</tbody>
-  </table></div>;
+  let rows = d.rows.map((r, k) => [r, k]);
+  if (sort) rows = [...rows].sort(([a], [b]) => { const x = num(a[sort.i]), y = num(b[sort.i]); const c = x !== null && y !== null ? x - y : String(a[sort.i] || '').localeCompare(String(b[sort.i] || '')); return sort.dir * c; });
+  const isEd = (r, i) => ed && ed.r === r && ed.i === i;
+  return <>{onSave && <div className="dc-edit-bar no-print"><span className="muted small">Click a cell to change it; double-click a heading to rename it.</span>
+    <button className="btn sm" onClick={() => { onSave({ ...d, rows: [...d.rows, d.columns.map(() => '')] }); setSort(null); }}><Icon n="plus" /> Add row</button></div>}
+  <div className="tbl-wrap dc-tbl"><table className="tbl">
+    <thead><tr>{d.columns.map((c, i) => <th key={i} className="click" onClick={() => setSort((s) => (s && s.i === i ? { i, dir: -s.dir } : { i, dir: 1 }))}
+      onDoubleClick={onSave ? () => setEd({ r: -1, i }) : undefined} title={onSave ? 'Click to sort · double-click to rename' : undefined}>{isEd(-1, i) ? box(-1, i, c) : <>{c}{sort && sort.i === i ? (sort.dir > 0 ? ' ▲' : ' ▼') : ''}</>}</th>)}{onSave && <th />}</tr></thead>
+    <tbody>{rows.map(([r, k]) => <tr key={k}>{d.columns.map((_, i) => { const v = r[i] || ''; const p = i === nameCol && byName.get(nameKey(v));
+      return <td key={i} className={`${num(v) !== null ? 'num tnum' : ''} ${onSave ? 'dc-cell' : ''}`} onClick={onSave && !isEd(k, i) ? () => setEd({ r: k, i }) : undefined}>{isEd(k, i) ? box(k, i, v) : <>{v}{p && <> <InjuryFlag p={p} /></>}</>}</td>; })}
+      {onSave && <td><button className="icon-btn" aria-label="Remove row" title="Remove row" onClick={() => delRow(k)}><Icon n="x" /></button></td>}</tr>)}</tbody>
+  </table></div></>;
 }
 
 function Fields({ f, set }) {

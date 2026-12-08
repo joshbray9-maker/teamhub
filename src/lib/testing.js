@@ -203,10 +203,10 @@ export function athleteHistory(sessions, results, teamFrom, playerId, from, to, 
   const inRange = (d) => (!from || d >= from) && (!to || d <= to);
   const byId = Object.fromEntries(sessions.map((s) => [s.id, s]));
   const mine = results.filter((r) => r.player_id === playerId && byId[r.session_id] && inRange(byId[r.session_id].tested_on))
-    .map((r) => ({ date: byId[r.session_id].tested_on, individual: !!byId[r.session_id].individual, values: r.values || {} })).sort((a, b) => a.date.localeCompare(b.date));
+    .map((r) => ({ date: byId[r.session_id].tested_on, sid: r.session_id, individual: !!byId[r.session_id].individual, values: r.values || {} })).sort((a, b) => a.date.localeCompare(b.date));
   const team = teamSessions(sessions, teamFrom).filter((s) => inRange(s.tested_on));
   const tests = metricOrder(profile).filter((k) => !METRICS[k].text).map((k) => {
-    const pts = mine.map((r) => ({ date: r.date, value: num(r.values[k]) })).filter((x) => x.value !== null);
+    const pts = mine.map((r) => ({ date: r.date, sid: r.sid, value: num(r.values[k]) })).filter((x) => x.value !== null);
     if (!pts.length) return null;
     const first = pts[0], latest = pts[pts.length - 1], m = METRICS[k];
     const best = m.neutral ? null : pts.reduce((b, x) => (m.lower ? (x.value < b.value ? x : b) : (x.value > b.value ? x : b)));

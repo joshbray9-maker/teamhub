@@ -94,13 +94,19 @@ export function guessName(fn) {
   return n || 'Imported program';
 }
 
+/* ---------- rest: always shown as "R: 90s" (Josh, 2026-12-07) ---------- */
+/** The rest time without a typed "R:" / "Rest:" in front (the label is added when it's shown). */
+export const restText = (v) => String(v || '').replace(/^\s*r(est)?\s*:\s*/i, '');
+/** "R: 90s", or '' when there's no rest. */
+export const restLabel = (v) => (restText(v).trim() ? 'R: ' + restText(v).trim() : '');
+
 /* ---------- shape: fill in anything missing so the editor can trust it ---------- */
 function fixDay(d) {
   const weeks = Array.isArray(d.weeks) && d.weeks.length ? d.weeks.map(String) : ['W1'];
   return { block: d.block || '', title: d.title || '', tag: d.tag || '', sub: d.sub || '', weeks,
     notes: (d.notes || []).map(String),
-    sections: (d.sections || []).map((s) => ({ title: s.title || '', rest: s.rest || '',
-      rows: (s.rows || []).map((r) => ({ name: r.name || '', tempo: r.tempo || '', rest: r.rest || '',
+    sections: (d.sections || []).map((s) => ({ title: s.title || '', rest: restText(s.rest),
+      rows: (s.rows || []).map((r) => ({ name: r.name || '', tempo: r.tempo || '', rest: restText(r.rest),
         cells: weeks.map((_, i) => ({ rx: ((r.cells || [])[i] || {}).rx || '', load: ((r.cells || [])[i] || {}).load || '' })) })) })) };
 }
 export function fixProgram(p) { return { key: p.key || key(), id: p.id || null, name: p.name || 'Untitled program', folder: p.folder || '', days: (p.days || []).map(fixDay) }; }

@@ -5,6 +5,9 @@ import Icon from '../components/Icon.jsx';
 import { GameDialog, GameForm, EventForm, EventView, LeagueUpdate, ImportIcs, addCandidate } from '../components/Dialogs.jsx';
 import PageHead from '../components/PageHead.jsx';
 import Table from '../components/Table.jsx';
+import Modal from '../components/Modal.jsx';
+import EditCell from '../components/EditCell.jsx';
+import { addsUp } from '../lib/ocrStandings.js';
 
 export default function Home() {
   const H = useHub(); const t = H.team;
@@ -55,8 +58,8 @@ function Calendar({ games, openGame }) {
   const [cal, setCal] = useState(() => { const d = new Date(); return { y: d.getFullYear(), m: d.getMonth(), sel: todayISO() }; });
   useEffect(() => { const d = new Date(); setCal({ y: d.getFullYear(), m: d.getMonth(), sel: todayISO() }); }, [H.teamId]);
   const map = {}; const add = (d, x) => { (map[d] = map[d] || []).push(x); };
-  games.forEach((g) => { const v = gameView(g, t); add(g.date, { kind: 'game', time: g.time || '', title: `${v.home ? 'vs' : '@'} ${v.opp}` + (v.res ? ` (${v.us}–${v.them})` : ''), open: () => openGame(g) }); });
-  H.tdata.events.forEach((e) => add(e.date, { kind: e.kind || 'event', time: e.time || '', title: e.title, open: () => H.openDialog((c) => (H.isCoach ? <EventForm e={e} close={c} /> : <EventView e={e} close={c} />)) }));
+  games.forEach((g) => { const v = gameView(g, t); add(g.date, { kind: 'game', time: g.time || '', title: `${v.home ? 'vs' : '@'} ${v.opp}` + (v.res ? ` (${v.us}–${v.them})` : ''), open: () => openGame(g), save: (f) => H.save((api) => api.saveGames(H.teamId, [{ ...g, ...f }]), { reload: true }) }); });
+  H.tdata.events.forEach((e) => add(e.date, { kind: e.kind || 'event', time: e.time || '', title: e.title, open: () => H.openDialog((c) => (H.isCoach ? <EventForm e={e} close={c} /> : <EventView e={e} close={c} />)), save: (f) => H.save((api) => api.saveEvents(H.teamId, [{ ...e, ...f }]), { reload: true }) }));
   Object.values(map).forEach((a) => a.sort((x, y) => (x.time || '99').localeCompare(y.time || '99')));
   const { y, m, sel } = cal, today = todayISO();
   const { start, weeks } = monthGrid(y, m);
@@ -82,7 +85,13 @@ function Calendar({ games, openGame }) {
     <div className="cal-grid">{cells}</div>
     <div className="legend"><span><i style={{ background: 'var(--accent)' }} />Game</span><span><i style={{ background: 'var(--good)' }} />Practice</span><span><i style={{ background: 'var(--muted)' }} />Event</span></div>
     <div className="agenda"><div className="agenda-head"><b>{fmtDate(sel, true)}</b>{H.isCoach && <button className="btn sm" onClick={() => H.openDialog((c) => <EventForm date={sel} close={c} />)}><Icon n="plus" /> Add</button>}</div>
-      {day.length ? day.map((x, i) => <button key={i} className="ag-item" onClick={x.open}><span className={`ag-bar ${x.kind}`} /><span className="ag-time">{x.time ? fmtTime(x.time) : 'All day'}</span><span className="ag-title">{x.title}</span></button>)
+      {day.length ? day.map((x, i) => (H.isCoach
+        // coaches: click the time or the title to change it here; the arrow opens the whole entry
+        ? <div key={i} className="ag-item ag-edit"><span className={`ag-bar ${x.kind}`} />
+          <span className="ag-time"><EditCell type="time" value={x.time} label="time" onSave={(v) => x.save({ time: v || null })}>{x.time ? fmtTime(x.time) : 'All day'}</EditCell></span>
+          <span className="ag-title">{x.kind === 'game' ? x.title : <EditCell value={x.title} label="title" onSave={(v) => v && x.save({ title: v })} />}</span>
+          <button className="icon-btn" onClick={x.open} aria-label={`Open ${x.title}`} title="Open"><Icon n="chev" /></button></div>
+        : <button key={i} className="ag-item" onClick={x.open}><span className={`ag-bar ${x.kind}`} /><span className="ag-time">{x.time ? fmtTime(x.time) : 'All day'}</span><span className="ag-title">{x.title}</span></button>))
         : <div className="muted small">Nothing on this day.</div>}
     </div>
   </>;
@@ -143,16 +152,60 @@ function Fixtures({ games, openGame }) {
 /* ---------- standings ---------- */
 function Standings() {
   const H = useHub(); const t = H.team, lg = H.tdata.league, groups = lg.groups || [];
-  const head = <div className="card-head"><h2>League standings</h2>{H.isCoach && <div className="acts"><button className="btn sm" onClick={() => H.openDialog((c) => <LeagueUpdate close={c} />)}><Icon n="refresh" /> Update from {leagueLabel(t)}</button></div>}</div>;
+  const saveGroups = (gs) => H.save((api) => api.saveStandings(H.teamId, gs), { optimistic: (d) => ({ ...d, league: { ...d.league, groups: gs, updatedAt: Date.now() } }) });
+  const head = <div className="card-head"><h2>League standings</h2>{H.isCoach && <div className="acts">
+    <button className="btn sm" onClick={() => H.openDialog((c) => <StandingsEdit groups={groups} close={c} />)}><Icon n="edit" /> Edit</button>
+    <button className="btn sm" onClick={() => H.openDialog((c) => <LeagueUpdate close={c} />)}><Icon n="refresh" /> Update from {leagueLabel(t)}</button></div>}</div>;
   if (!groups.length) return <>{head}<div className="empty">No standings yet.{H.isCoach && <span>Open <b>{leagueLabel(t)}</b>, copy the standings page (or take a screenshot of it) and paste it here. No typing needed.</span>}</div></>;
   return <>{head}
     {groups.map((g, gi) => {
       const cols = [{ k: '#', label: '#', num: true }, { k: 'Team', label: 'Team', always: true, cls: 'team' }, ...g.cols.map((c) => ({ k: c, label: c, num: true }))];
       const rows = g.rows.map((r, i) => ({ '#': r.rank || i + 1, Team: r.team, ...r.v }));
-      return <div key={gi}>{g.name && groups.length > 1 && <div className="grp-name">{g.name}</div>}<Table id="standings" cols={cols} rows={rows} rowClass={(r) => (isUsT(r.Team, t) ? 'us' : '')} /></div>;
+      // coaches: click any cell (or the group name) to change it; saved right away
+      const edit = H.isCoach ? (ri, k, v) => saveGroups(groups.map((x, j) => (j !== gi ? x : { ...x, rows: x.rows.map((r, n) => (n !== ri ? r
+        : k === '#' ? { ...r, rank: Number(v) || r.rank } : k === 'Team' ? { ...r, team: v || r.team } : { ...r, v: { ...r.v, [k]: v } })) }))) : null;
+      return <div key={gi}>{g.name && groups.length > 1 && <div className="grp-name"><EditCell value={g.name} label="Group name" onSave={H.isCoach ? (v) => saveGroups(groups.map((x, j) => (j === gi ? { ...x, name: v } : x))) : null} /></div>}<Table id="standings" cols={cols} rows={rows} rowClass={(r) => (isUsT(r.Team, t) ? 'us' : '')} onEdit={edit} /></div>;
     })}
-    <div className="hint">{lg.updatedAt ? 'Updated ' + ago(lg.updatedAt) + ' · ' : ''}Right-click a column title (long-press on phone) to hide or show columns.</div>
+    <div className="hint">{lg.updatedAt ? 'Updated ' + ago(lg.updatedAt) + ' · ' : ''}{H.isCoach ? 'Click any cell to change it (Edit adds or removes teams and columns) · ' : ''}Right-click a column title (long-press on phone) to hide or show columns.</div>
   </>;
+}
+
+/* Coaches fix the standings by hand: every cell, team name and column heading, plus rows and
+ * columns added or removed. A row whose wins + losses + ties don't add up to games played is
+ * marked, but can still be saved (the league's own table is sometimes like that). */
+function StandingsEdit({ groups: g0, close }) {
+  const H = useHub(); const t = H.team;
+  const blank = (cols) => ({ rank: null, team: '', v: Object.fromEntries(cols.map((c) => [c, ''])) });
+  const [gs, setGs] = useState(() => (g0.length ? g0 : [{ name: '', cols: ['GP', 'W', 'L', 'OTL', 'PTS'], rows: [] }]).map((g) => ({ ...g, cols: [...g.cols], rows: [...g.rows.map((r) => ({ ...r, v: { ...r.v } })), blank(g.cols)] })));
+  const up = (gi, fn) => setGs((cur) => cur.map((g, i) => (i === gi ? fn({ ...g }) : g)));
+  const cell = (gi, ri, patch) => up(gi, (g) => { const rows = g.rows.map((r, j) => (j === ri ? { ...r, ...patch, v: { ...r.v, ...(patch.v || {}) } } : r)); if (rows[rows.length - 1].team.trim()) rows.push(blank(g.cols)); return { ...g, rows }; });
+  const renameCol = (gi, ci, name) => up(gi, (g) => { const old = g.cols[ci], k = name.toUpperCase(); if (!k || g.cols.includes(k)) return g;
+    return { ...g, cols: g.cols.map((c, i) => (i === ci ? k : c)), rows: g.rows.map((r) => { const { [old]: val, ...v } = r.v; return { ...r, v: { ...v, [k]: val ?? '' } }; }) }; });
+  const dropCol = (gi, ci) => up(gi, (g) => ({ ...g, cols: g.cols.filter((_, i) => i !== ci), rows: g.rows.map((r) => { const v = { ...r.v }; delete v[g.cols[ci]]; return { ...r, v }; }) }));
+  const addCol = (gi) => up(gi, (g) => { let n = 1; while (g.cols.includes('COL' + n)) n++; return { ...g, cols: [...g.cols, 'COL' + n] }; });
+  const save = async () => {
+    const out = gs.map((g) => ({ name: g.name.trim(), cols: g.cols, rows: g.rows.filter((r) => r.team.trim()).map((r, i) => ({ rank: r.rank === '' || r.rank === null || r.rank === undefined ? i + 1 : Number(r.rank) || i + 1, team: r.team.trim(),
+      v: Object.fromEntries(g.cols.map((c) => [c, String(r.v[c] ?? '').trim()]).filter(([, v]) => v !== '')) })) })).filter((g) => g.rows.length);
+    close();
+    await H.save((api) => api.saveStandings(H.teamId, out), { optimistic: (d) => ({ ...d, league: { ...d.league, groups: out, updatedAt: Date.now() } }) });
+    H.toast('Standings saved');
+  };
+  return <Modal title="Edit standings" wide onClose={close} actions={<><button className="btn" onClick={() => setGs((cur) => [...cur, { name: 'New group', cols: [...(cur[0] || { cols: ['GP', 'W', 'L', 'PTS'] }).cols], rows: [blank((cur[0] || { cols: ['GP', 'W', 'L', 'PTS'] }).cols)] }])}><Icon n="plus" /> Group</button><span className="spacer" /><button className="btn" onClick={close}>Cancel</button><button className="btn primary" onClick={save}>Save standings</button></>}>
+    <p className="muted small" style={{ margin: 0 }}>Change any cell, team name or column heading. Type in the last row to add a team; clear a team name (or ×) to remove it. The next update from {leagueLabel(t)} replaces this table.</p>
+    {gs.map((g, gi) => <div key={gi} className="tbl-wrap st-shot">
+      {(gs.length > 1 || g.name) && <div className="st-grp"><input className="input" value={g.name} placeholder="Group name" aria-label="Group name" onChange={(e) => up(gi, (x) => ({ ...x, name: e.target.value }))} />
+        {gs.length > 1 && <button className="btn sm ghost" onClick={() => setGs((cur) => cur.filter((_, i) => i !== gi))}>Remove group</button>}</div>}
+      <table className="tbl"><thead><tr><th>#</th><th>Team</th>
+        {g.cols.map((c, ci) => <th key={c + ci}><span className="st-col"><input className="input st-num" defaultValue={c} aria-label={`Column ${c}`} onBlur={(e) => { if (e.target.value.trim().toUpperCase() !== c) renameCol(gi, ci, e.target.value.trim()); e.target.value = g.cols[ci] || c; }} />
+          <button className="icon-btn" title="Remove this column" aria-label={`Remove column ${c}`} onClick={() => dropCol(gi, ci)}><Icon n="x" /></button></span></th>)}
+        <th><button className="btn sm ghost" onClick={() => addCol(gi)} title="Add a column"><Icon n="plus" /></button></th></tr></thead>
+      <tbody>{g.rows.map((r, ri) => { const bad = r.team.trim() && addsUp(g.cols, r.v) === false; return <tr key={ri} className={isUsT(r.team, t) ? 'us' : ''}>
+        <td><input className="input st-num" style={{ width: 44 }} inputMode="numeric" value={r.rank ?? ''} placeholder={String(ri + 1)} aria-label="Rank" onChange={(e) => cell(gi, ri, { rank: e.target.value })} /></td>
+        <td><input className="input st-team" value={r.team} placeholder={ri === g.rows.length - 1 ? 'Add a team' : 'Team'} aria-label="Team" onChange={(e) => cell(gi, ri, { team: e.target.value })} />{bad && <span className="pill" style={{ marginLeft: 6 }} title="Wins + losses + ties don't add up to games played">Check</span>}</td>
+        {g.cols.map((c) => <td key={c}><input className="input st-num tnum" value={r.v[c] ?? ''} aria-label={`${r.team || 'New team'} ${c}`} onChange={(e) => cell(gi, ri, { v: { [c]: e.target.value } })} /></td>)}
+        <td>{r.team.trim() && <button className="btn sm ghost" title="Remove this team" aria-label={`Remove ${r.team}`} onClick={() => up(gi, (x) => ({ ...x, rows: x.rows.filter((_, j) => j !== ri) }))}>×</button>}</td>
+      </tr>; })}</tbody></table></div>)}
+  </Modal>;
 }
 
 /* ---------- league sync (coach) ---------- */

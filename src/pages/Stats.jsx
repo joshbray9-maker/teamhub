@@ -14,19 +14,22 @@ import Modal from '../components/Modal.jsx';
 import { byNumber } from './Roster.jsx';
 import PageHead from '../components/PageHead.jsx';
 import Icon from '../components/Icon.jsx';
+import EditCell from '../components/EditCell.jsx';
 
 /** Sortable season leaderboard; also used on the public spectator page. */
-export function StatsTable({ rows, sport, columns }) {
+export function StatsTable({ rows, sport, columns, onEdit }) {
   const cols = columns || [...colsFor(sport).map(([k, l]) => [k, l]), ...derivedFor(sport).map(([k, l]) => [k, l])];
   const [sort, setSort] = useState(leadCol(sport));
   const val = (p, k) => (k === 'gp' ? p.gp : k === 'name' ? p.name : statOf(p, k));
   const list = [...rows].sort((a, b) => { const x = val(a, sort), y = val(b, sort); if (sort === 'name') return String(x).localeCompare(String(y)); const nx = x === '' || x === undefined ? -Infinity : +x, ny = y === '' || y === undefined ? -Infinity : +y; return ny - nx || a.name.localeCompare(b.name); });
   const th = (k, l, cls = 'num') => <th key={k} className={`${cls} click ${sort === k ? 'on' : ''}`} onClick={() => setSort(k)}>{l}{sort === k ? ' ▼' : ''}</th>;
+  // coaches: a league-totals number is changed by clicking it (game-by-game totals are changed in the game)
+  const ed = (p, k, shown, raw = shown) => (onEdit && p.league ? <EditCell value={raw} label={k} onSave={(v) => onEdit(p.player_id, k, v)}>{shown}</EditCell> : shown);
   if (!rows.length) return <p className="muted small" style={{ margin: 0 }}>No stats entered yet.</p>;
   return <div className="tbl-wrap"><table className="tbl st-tbl">
     <thead><tr><th>#</th>{th('name', 'Player', '')}{th('gp', 'GP')}{cols.map(([k, l]) => th(k, l))}</tr></thead>
     <tbody>{list.map((p, i) => <tr key={p.player_id} title={p.league ? 'Season totals from the league' : undefined}><td className="muted tnum">{i + 1}</td><td><b>{p.num && <span className="muted tnum">{p.num} </span>}{p.name}</b>{p.position && <span className="muted small"> {p.position}</span>}</td>
-      <td className="num tnum">{p.gp}</td>{cols.map(([k]) => { const v0 = statOf(p, k), v = typeof v0 === 'number' && DECIMALS[k] !== undefined ? v0.toFixed(DECIMALS[k]) : v0; return <td key={k} className={`num tnum ${sort === k ? 'on' : ''}`}>{v === undefined || v === '' ? '–' : v}</td>; })}</tr>)}</tbody>
+      <td className="num tnum">{ed(p, 'gp', p.gp)}</td>{cols.map(([k]) => { const v0 = statOf(p, k), v = typeof v0 === 'number' && DECIMALS[k] !== undefined ? v0.toFixed(DECIMALS[k]) : v0; return <td key={k} className={`num tnum ${sort === k ? 'on' : ''}`}>{ed(p, k, v === undefined || v === '' ? '–' : v, p.tot && p.tot[k])}</td>; })}</tr>)}</tbody>
   </table></div>;
 }
 
@@ -41,10 +44,18 @@ export default function Stats() {
   const season = useMemo(() => mergeSeason(seasonTotals(rows.filter((r) => byId[r.player_id] && byId[r.player_id].active !== false).map((r) => ({ ...r, ...byId[r.player_id], player_id: r.player_id })), sport), league, players || [], sport), [rows, players, league]); // eslint-disable-line react-hooks/exhaustive-deps
   const label = (g) => { const v = gameView(g, t); return `${fmtDate(g.date)} · ${v.home ? 'vs' : '@'} ${v.opp}${v.res ? ` (${v.us}–${v.them})` : ''}`; };
   const entered = new Set(rows.map((r) => r.game_id));
+  const editTotal = (pid, k, v) => {
+    const n = v === '' ? undefined : Number(v); if (n !== undefined && !Number.isFinite(n)) return H.toast('Type a number');
+    const next = { ...league, updated_at: new Date().toISOString(), rows: league.rows.map((r) => (r.player_id !== pid ? r : k === 'gp' ? { ...r, gp: n ?? 0 }
+      : { ...r, stats: Object.fromEntries(Object.entries({ ...r.stats, [k]: n }).filter(([, x]) => x !== undefined)) })) };
+    setLeague(next);
+    H.api.saveSetting(H.teamId, 'league_stats', next).then(() => H.toast('Saved')).catch((e) => { H.toast('Could not save: ' + e.message); load(); });
+  };
   return <>
     <PageHead title="Stats" actions={H.isCoach && players && <button className="btn" onClick={() => H.openDialog((c) => <LeagueStatsImport close={c} players={players} onSaved={load} />)}><Icon n="refresh" /> Import league stats</button>} />
-    <section className="card"><div className="card-head"><h2>Season leaderboard</h2><span className="muted small">{league && league.rows && league.rows.length ? `Season totals from ${league.source || 'the league'}, updated ${ago(new Date(league.updated_at).getTime())}` : `${entered.size} game${entered.size === 1 ? '' : 's'} with stats`} · click a column to sort</span></div>
-      {!players ? <div className="muted small">Loading…</div> : <StatsTable rows={season} sport={sport} columns={league && league.rows && league.rows.length ? LEADER_COLS : undefined} />}</section>
+    <section className="card"><div className="card-head"><h2>Season leaderboard</h2><span className="muted small">{league && league.rows && league.rows.length ? `Season totals from ${league.source || 'the league'}, updated ${ago(new Date(league.updated_at).getTime())}` : `${entered.size} game${entered.size === 1 ? '' : 's'} with stats`} · click a column to sort{H.isCoach && league && league.rows && league.rows.length ? ', click a number to change it' : ''}</span>
+      {H.isCoach && players && league && league.rows && league.rows.length > 0 && <button className="btn sm" onClick={() => H.openDialog((c) => <LeagueStatsImport close={c} players={players} league={league} onSaved={load} />)}><Icon n="edit" /> Edit</button>}</div>
+      {!players ? <div className="muted small">Loading…</div> : <StatsTable rows={season} sport={sport} columns={league && league.rows && league.rows.length ? LEADER_COLS : undefined} onEdit={H.isCoach && league && league.rows ? editTotal : null} />}</section>
     {H.isCoach && <section className="card">
       <div className="card-head"><h2>Enter game stats</h2>
         <select className="select st-pick" value={gid} onChange={(e) => setGid(e.target.value)} aria-label="Game"><option value="">Choose a game…</option>
@@ -87,10 +98,15 @@ function StatsGrid({ game, players, rows, sport, onSaved }) {
 
 /** Coach: the league's player stats in a table with CSSHL's columns. Paste rows straight into it
  *  (from the league table or a spreadsheet), or paste the whole page or a screenshot into the box
- *  above to fill it. Saving updates season totals, plus jersey numbers and positions. */
-function LeagueStatsImport({ close, players, onSaved }) {
-  const H = useHub(); const t = H.team; const src = leagueLabel(t);
-  const [grid, setGrid] = useState(() => [blankRow(), blankRow(), blankRow()]);
+ *  above to fill it. Saving updates season totals, plus jersey numbers and positions.
+ *  With `league` (the saved season totals) it opens filled in, to fix them by hand. */
+function LeagueStatsImport({ close, players, onSaved, league }) {
+  const H = useHub(); const t = H.team; const src = league ? league.source || leagueLabel(t) : leagueLabel(t);
+  const [grid, setGrid] = useState(() => {
+    if (!league) return [blankRow(), blankRow(), blankRow()];
+    const byId = Object.fromEntries(players.map((p) => [p.id, p]));
+    return [...toGrid(league.rows.filter((r) => byId[r.player_id]).map((r) => ({ num: byId[r.player_id].num, name: byId[r.player_id].name, position: byId[r.player_id].position, gp: r.gp, stats: r.stats }))), blankRow()];
+  });
   const [addNew, setAddNew] = useState(true), [busy, setBusy] = useState(false), [note, setNote] = useState('');
   const [shot, setShot] = useState(null); // {progress} while reading a screenshot, then {skipped, from: true}
   const box = useRef();
@@ -157,7 +173,7 @@ function LeagueStatsImport({ close, players, onSaved }) {
   };
   const n = plan.matched.length + (addNew ? plan.missing.length : 0);
   const incomplete = grid.filter((g) => filled(g) && !rows.some((r) => nameKey(r.name) === nameKey(g.name) && g.name.trim())).length;
-  return <Modal title={`Import stats from ${src}`} wide onClose={close} actions={<><button className="btn" onClick={close}>Cancel</button><button className="btn primary" disabled={!n || busy} onClick={apply}>{busy ? 'Saving…' : `Update ${n} player${n === 1 ? '' : 's'}`}</button></>}>
+  return <Modal title={league ? 'Edit season stats' : `Import stats from ${src}`} wide onClose={close} actions={<><button className="btn" onClick={close}>Cancel</button><button className="btn primary" disabled={!n || busy} onClick={apply}>{busy ? 'Saving…' : `Update ${n} player${n === 1 ? '' : 's'}`}</button></>}>
     <p className="muted small" style={{ margin: 0 }}>Copy the player rows from the {src} stats table (or a spreadsheet) and paste them into the table: click the first <b>Jersey #</b> cell and paste. Rows copied with the line number in front, or with their heading row, line up by themselves. Or paste the whole page (Ctrl/Cmd + A) or a <b>screenshot</b> into the box. Season totals replace the leaderboard numbers; jersey numbers and positions on the roster are updated to match, and the team is left as it is.</p>
     <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
       <textarea className="input ls-drop" rows="1" placeholder="Paste the whole page or a screenshot here" value="" onChange={() => {}} onPaste={onBoxPaste}

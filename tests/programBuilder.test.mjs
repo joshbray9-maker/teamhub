@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { jsPDF } from 'jspdf';
 import { parsePages } from '../src/lib/pb/importer.js';
-import { setPlan, shortRx, isBlocked, trainingDay, regenDay, moveProgram, moveToTeam, mergeBackup, fromRows, changes, fingerprint, metaData, newTeam, newProgram, fileName, guessName, countExercises, toBackup, META_NAME } from '../src/lib/pb/model.js';
+import { setPlan, shortRx, isBlocked, trainingDay, regenDay, moveProgram, moveToTeam, mergeBackup, fromRows, changes, fingerprint, metaData, newTeam, newProgram, fileName, guessName, countExercises, toBackup, META_NAME, restText, restLabel } from '../src/lib/pb/model.js';
 import { buildPdf } from '../src/lib/pb/pdf.js';
 
 const SEED = new URL('../program-builder-handoff/data/program-builder-data.json', import.meta.url);
@@ -198,4 +198,13 @@ test('palettes: BCS purple by default, Universel green for Universel teams, save
   const doc = buildPdf(jsPDF, [DAY], 'T', 'universel'), raw = doc.output();
   assert.match(raw, /0\.13 0\.57 0\.27 rg/); // #229244 section bars
   assert.doesNotMatch(buildPdf(jsPDF, [DAY], 'T', 'bcs').output(), /0\.13 0\.57 0\.27 rg/);
+});
+
+test('rest is shown as "R: …", never twice', () => {
+  assert.equal(restLabel('90sec'), 'R: 90sec');
+  assert.equal(restLabel('R: 90sec'), 'R: 90sec');
+  assert.equal(restLabel('Rest:60-90sec'), 'R: 60-90sec');
+  assert.equal(restLabel('  '), '');
+  assert.equal(restText('r: 2 min'), '2 min');
+  assert.equal(restText('Rest 2 min'), 'Rest 2 min');
 });

@@ -13,9 +13,9 @@ function buildItems(teams, data, hidden) {
     (d.games || []).forEach((g) => {
       const home = isUsT(g.home, t), away = isUsT(g.away, t); if (!home && !away) return;
       let res = null, us = null, them = null; if (hasScore(g)) { us = +(home ? g.hs : g.as); them = +(home ? g.as : g.hs); res = us > them ? 'w' : us < them ? 'l' : 't'; }
-      add({ key: t.id + '|' + g.id, tid: t.id, team: t.name, color, kind: 'game', date: g.date, time: g.time || '', title: `${home ? 'vs' : '@'} ${home ? g.away : g.home}`, venue: g.venue || '', round: g.round || '', res, us, them });
+      add({ key: t.id + '|' + g.id, tid: t.id, team: t.name, color, kind: 'game', date: g.date, time: g.time || '', title: `${home ? 'vs' : '@'} ${home ? g.away : g.home}`, venue: g.venue || '', round: g.round || '', res, us, them, raw: g });
     });
-    (d.events || []).forEach((e) => add({ key: t.id + '|' + e.id, tid: t.id, team: t.name, color, kind: e.kind || 'event', date: e.date, time: e.time || '', title: e.title, venue: e.location || '' }));
+    (d.events || []).forEach((e) => add({ key: t.id + '|' + e.id, tid: t.id, team: t.name, color, kind: e.kind || 'event', date: e.date, time: e.time || '', title: e.title, venue: e.location || '', raw: e }));
   });
   return { items: out.sort((a, b) => (a.date + (a.time || '99')).localeCompare(b.date + (b.time || '99'))), all };
 }
@@ -28,7 +28,7 @@ function Row({ x, onOpen }) {
   </button>;
 }
 
-export default function OrgSchedule({ orgKey, orgName, teams, data, onOpenTeam, openDialog }) {
+export default function OrgSchedule({ orgKey, orgName, teams, data, onOpenTeam, openDialog, onEdit }) {
   const [hidden, setHidden] = useState(() => { try { return new Set(JSON.parse(store.get('orgHidden:' + orgKey) || '[]')); } catch { return new Set(); } });
   const [tab, setTab] = useState('up');
   const [cal, setCal] = useState(() => { const d = new Date(); return { y: d.getFullYear(), m: d.getMonth(), sel: todayISO() }; });
@@ -42,7 +42,7 @@ export default function OrgSchedule({ orgKey, orgName, teams, data, onOpenTeam, 
   up.filter((x) => x.kind === 'game' && x.date <= m30).forEach((x) => { (perDay[x.date] = perDay[x.date] || new Set()).add(x.tid); });
   const busy = Object.keys(perDay).filter((d) => perDay[d].size > 1).sort();
   const dn = nextG ? daysUntil(nextG.date) : 0;
-  const open = (x) => (openDialog ? openDialog((c) => <ItemDialog x={x} close={c} onOpenTeam={onOpenTeam} />) : setDlg(x));
+  const open = (x) => (openDialog ? openDialog((c) => <ItemDialog x={x} close={c} onOpenTeam={onOpenTeam} onEdit={onEdit} />) : setDlg(x));
   const list = tab === 'up' ? up : res;
   const wkGames = week.filter((x) => x.kind === 'game').length;
 
@@ -99,13 +99,15 @@ export default function OrgSchedule({ orgKey, orgName, teams, data, onOpenTeam, 
           : <div className="empty">{tab === 'up' ? 'Nothing scheduled yet.' : 'No results yet.'} Games and events added on each team's page appear here automatically.</div>}
       </section>
     </div>
-    {dlg && <ItemDialog x={dlg} close={() => setDlg(null)} onOpenTeam={onOpenTeam} />}
+    {dlg && <ItemDialog x={dlg} close={() => setDlg(null)} onOpenTeam={onOpenTeam} onEdit={onEdit} />}
   </>;
 }
 
-function ItemDialog({ x, close, onOpenTeam }) {
+// onEdit(x) is given only in the app, and returns false for a team this person can't edit
+function ItemDialog({ x, close, onOpenTeam, onEdit }) {
+  const canEdit = onEdit && x.raw && onEdit(x, true);
   return <Modal title={x.kind === 'game' ? (x.res ? 'Result' : 'Game') : x.kind === 'practice' ? 'Practice' : 'Event'} onClose={close}
-    actions={<><button className="btn" onClick={close}>Close</button>{onOpenTeam && <button className="btn primary" onClick={() => { close(); onOpenTeam(x.tid, x.date); }}>Open {x.team}</button>}</>}>
+    actions={<><button className="btn" onClick={close}>Close</button>{canEdit && <button className="btn" onClick={() => { close(); onEdit(x); }}><Icon n="edit" /> Edit</button>}{onOpenTeam && <button className="btn primary" onClick={() => { close(); onOpenTeam(x.tid, x.date); }}>Open {x.team}</button>}</>}>
     <div className="tchips"><span className="tchip"><i style={{ background: x.color }} /><span>{x.team}</span></span></div>
     <dl className="kv"><dt>{x.kind === 'game' ? 'Game' : 'What'}</dt><dd>{x.title}{x.res ? ` · ${x.us}–${x.them} (${x.res.toUpperCase()})` : ''}</dd>
       <dt>Date</dt><dd>{fmtDate(x.date, true)}</dd><dt>Time</dt><dd>{x.time ? fmtTime(x.time) : 'All day'}</dd>

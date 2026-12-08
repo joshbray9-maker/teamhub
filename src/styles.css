@@ -1311,6 +1311,7 @@ body.pb-is-dragging{cursor:grabbing;-webkit-user-select:none;user-select:none}
 .pb-sheet .meta textarea{font-size:10px;color:var(--p-gray);padding-top:0;padding-bottom:0;flex:1 1 0;min-width:4ch}
 .pb-sheet .meta textarea:first-child{flex:0 1 auto;width:auto;max-width:62%;field-sizing:content}
 .pb-sheet .meta span{color:var(--p-gray);font-size:10px}
+.pb-sheet .meta .rk{font-weight:700;margin:0 2px 0 4px}
 .pb-sheet .wc{display:grid;grid-template-columns:58px 1fr;gap:3px;align-items:stretch;padding:3px 3px 3px 2px;height:100%;box-sizing:border-box}
 .pb-sheet .wc.wide{grid-template-columns:86px 1fr}
 .pb-sheet .wc.blocked{background:var(--p-block)}
@@ -1363,3 +1364,13 @@ body.pb-is-dragging{cursor:grabbing;-webkit-user-select:none;user-select:none}
 .dp-pick label.on{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
 .dp-pick label>span{display:flex;flex-direction:column;min-width:0;overflow-wrap:anywhere}
 @media (max-width:560px){.dp-pick{grid-template-columns:1fr}.dp-row{grid-template-columns:1fr}}
+.st-grp{display:flex;gap:8px;align-items:center;margin:6px 0}.st-grp .input{max-width:260px}
+.st-col{display:inline-flex;align-items:center;gap:2px}.st-col .icon-btn{width:22px;height:22px;opacity:.55}.st-col .icon-btn:hover{opacity:1}
+.dc-edit-bar{display:flex;gap:10px;align-items:center;justify-content:space-between;margin-bottom:6px}
+.dc-cell{cursor:text}.dc-cell:hover{background:color-mix(in oklab, var(--accent) 7%, transparent)}
+.dc-in{min-width:70px;padding:3px 6px;height:auto;font:inherit}
+.ec{cursor:text;border-radius:4px;padding:1px 3px;margin:-1px -3px;outline-offset:1px}
+.ec:hover,.ec:focus-visible{background:color-mix(in oklab, var(--accent) 12%, transparent);box-shadow:inset 0 -1px 0 color-mix(in oklab, var(--accent) 55%, transparent)}
+.ec-in{padding:2px 5px;height:auto;font:inherit;min-width:3.5em;width:auto}.ec-in.ec-auto{field-sizing:content;max-width:240px}
+.ag-edit{cursor:default}.ag-edit .ag-title{flex:1}.ag-edit .icon-btn{margin-left:auto}
+.ar-pt{cursor:pointer}.ar-pt:hover{r:5.5px}.ar-pt-edit{display:flex;align-items:center;gap:8px;margin:6px 0}.ar-pt-edit .input{width:110px}

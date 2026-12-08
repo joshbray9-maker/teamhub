@@ -1,9 +1,11 @@
 // Table with show/hide columns: right-click a column title (long-press on touch).
-// Hidden columns are saved per user (user_settings.hiddenCols[id]).
+// Hidden columns are saved per user (user_settings.hiddenCols[id]). With onEdit(rowIndex, key, value)
+// (coaches), clicking a cell edits it in place.
 import { useEffect, useRef, useState } from 'react';
 import { useHub } from '../lib/hub.jsx';
+import EditCell from './EditCell.jsx';
 
-export default function Table({ id, cols, rows, rowClass }) {
+export default function Table({ id, cols, rows, rowClass, onEdit }) {
   const H = useHub();
   const hidden = new Set((H.prefs.hiddenCols || {})[id] || []);
   const vis = cols.filter((c) => c.always || !hidden.has(c.k));
@@ -19,7 +21,7 @@ export default function Table({ id, cols, rows, rowClass }) {
   };
   return <div className="tbl-wrap"><table className="tbl">
     <thead><tr>{vis.map((c) => <th key={c.k} className={c.num ? 'num' : ''} {...thProps}>{c.label}</th>)}</tr></thead>
-    <tbody>{rows.map((r, i) => <tr key={i} className={rowClass ? rowClass(r) : ''}>{vis.map((c) => <td key={c.k} className={`${c.num ? 'num' : ''} ${c.cls || ''}`}>{r[c.k] ?? ''}</td>)}</tr>)}</tbody>
+    <tbody>{rows.map((r, i) => <tr key={i} className={rowClass ? rowClass(r) : ''}>{vis.map((c) => <td key={c.k} className={`${c.num ? 'num' : ''} ${c.cls || ''}`}>{onEdit && !c.fixed ? <EditCell value={r[c.k]} label={c.label} onSave={(v) => onEdit(i, c.k, v)} /> : r[c.k] ?? ''}</td>)}</tr>)}</tbody>
   </table>{menu && <ColMenu at={menu} cols={cols} hidden={hidden} onToggle={toggle} onClose={() => setMenu(null)} />}</div>;
 }
 

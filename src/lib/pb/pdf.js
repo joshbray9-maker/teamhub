@@ -2,7 +2,7 @@
 // drawDay / drawCell are ported from the prototype (program-builder-handoff/reference/app.js)
 // with the same geometry and colours, so every day fills exactly one page like the printout.
 // `doc` is a jsPDF document; the page loads jsPDF on demand (exportPdf below).
-import { setPlan, isBlocked, PALETTES } from './model.js';
+import { setPlan, isBlocked, PALETTES, restLabel } from './model.js';
 
 // the colours in use while a document is drawn (set by buildPdf from the team's palette)
 const rgb = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
@@ -88,11 +88,11 @@ export function drawDay(doc, d) {
     fillR(doc, M, y, W, H.sec, C.bar);
     font(doc, 'bold', C.white); doc.setFontSize(9.2);
     const st = pt(s.title).toUpperCase(); doc.text(st, M + 4, y + H.sec / 2 + 3.2);
-    if (s.rest) { const sw = doc.getTextWidth(st); doc.setFontSize(7.5); doc.text('   Rest: ' + pt(s.rest).toLowerCase(), M + 4 + sw, y + H.sec / 2 + 3.2); }
+    if (s.rest) { const sw = doc.getTextWidth(st); doc.setFontSize(7.5); doc.text('   ' + pt(restLabel(s.rest.toLowerCase())), M + 4 + sw, y + H.sec / 2 + 3.2); }
     rowsY.push({ y, h: H.sec, type: 'span' }); y += H.sec;
     s.rows.forEach((r, ri) => {
       if (ri % 2 === 1) fillR(doc, M, y, W, bodyH, C.alt);
-      const meta = [r.tempo, r.rest].filter(Boolean).map(pt).join(' · ');
+      const meta = [r.tempo, restLabel(r.rest)].filter(Boolean).map(pt).join(' · ');
       const metaSz = Math.min(6.5, bodyH * 0.22);
       const nameSz = Math.min(8.8, bodyH * 0.36);
       font(doc, 'normal', C.black);
