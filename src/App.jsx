@@ -80,7 +80,7 @@ function Page() {
   if (H.page === 'profile') return <MyProfile key={t.id} />;
   const m = MENUS.find((x) => x.id === H.page) || MENUS[0];
   return <>
-    <PageHead title={menuLabel(m, t)} />
+    <PageHead title={menuLabel(m, t, H.role)} />
     {m.id === 'practice' && <InjuredCard key={t.id} />}
     <div className="soon"><section className="card"><div className="card-head"><h2>Coming next</h2><span className="pill">Not built yet</span></div>
       <p className="muted small" style={{ margin: 0 }}>This menu is in place in the sidebar and keeps its spot in your order. We'll build it in a later step.</p>

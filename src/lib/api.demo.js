@@ -214,6 +214,23 @@ export const api = {
     if (i >= 0) l[i] = row; else l.push(row); save(); return row.submitted_at;
   },
   // demo: an athlete view (org role switched to 'athlete' by hand) answers as the team's first player
+  async myReport(teamId) {
+    await load(); const t = db.teams.find((x) => x.id === teamId), o = t && db.orgs.find((x) => x.id === t.org_id);
+    const d = D(teamId), p = (d.players || []).find((x) => x.active !== false);
+    if (!o || o.role !== 'athlete' || !p) throw new Error('Only an athlete on this team has a report here');
+    const v = (d.settings || {}).athlete_view || {}; if (!v.on) return { on: false };
+    const out = { on: true, player: p.id, results: !!v.results, progress: !!v.progress, assess: !!v.assess }, ss = d.testSessions || [], rs = d.testResults || [];
+    if (v.results || v.progress) { out.mine = clone(rs.filter((r) => r.player_id === p.id)); const ids = new Set(out.mine.map((r) => r.session_id)); out.sessions = clone(ss.filter((s) => ids.has(s.id)).sort((a, b) => a.tested_on.localeCompare(b.tested_on))); }
+    if (v.progress) {
+      const tf = (d.gym || {}).team_from || null; out.team_from = tf; out.medians = [];
+      for (const s of ss.filter((x) => !x.individual && (!tf || x.tested_on >= tf))) {
+        const by = {}; rs.filter((r) => r.session_id === s.id).forEach((r) => Object.entries(r.values || {}).forEach(([k, x]) => { if (typeof x === 'number') (by[k] = by[k] || []).push(x); }));
+        Object.entries(by).forEach(([k, l]) => { if (l.length < 3) return; l.sort((a, b) => a - b); const n = l.length; out.medians.push({ tested_on: s.tested_on, k, median: n % 2 ? l[(n - 1) / 2] : (l[n / 2 - 1] + l[n / 2]) / 2 }); });
+      }
+    }
+    if (v.assess) { out.checkins = clone((db.checkins || []).filter((c) => c.player_id === p.id)); out.assessments = clone((db.selfAssess || []).filter((a) => a.player_id === p.id)); out.questions = (d.settings || {}).assess_questions || null; }
+    return out;
+  },
   async myAssessToken(teamId) {
     await load(); const t = db.teams.find((x) => x.id === teamId), o = t && db.orgs.find((x) => x.id === t.org_id); if (!o || o.role !== 'athlete') return null;
     const p = (D(teamId).players || []).find((x) => x.active !== false); if (!p) return null;

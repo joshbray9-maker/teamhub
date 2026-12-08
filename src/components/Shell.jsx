@@ -18,7 +18,8 @@ export function fullMenuOrder(saved) {
   });
   return out;
 }
-export function menuLabel(m, t) {
+export function menuLabel(m, t, role) {
+  if (m.id === 'athletes' && role === 'athlete') return 'My report';
   if (m.id === 'gameday') return t && t.sport === 'hockey' ? 'Game day / Lines' : 'Game day / Tactics';
   return m.label;
 }
@@ -145,7 +146,7 @@ function MenuList({ items, onNavigate }) {
   };
   return <ul className="menu" ref={list}>{order.filter((id) => byId[id]).map((id) => { const m = byId[id]; return (
     <li key={id} data-id={id} className={`${H.page === id ? 'on' : ''} ${drag === id ? 'dragging' : ''}`}>
-      <a href="#" onClick={(e) => { e.preventDefault(); H.go(id); onNavigate(); }}><Icon n={m.icon} /><span>{menuLabel(m, H.team)}</span>{m.coach && !H.isMed && !H.isAthlete && <em className="tag">Coach</em>}</a>
+      <a href="#" onClick={(e) => { e.preventDefault(); H.go(id); onNavigate(); }}><Icon n={m.icon} /><span>{menuLabel(m, H.team, H.role)}</span>{m.coach && !H.isMed && !H.isAthlete && <em className="tag">Coach</em>}</a>
       {H.isCoach && <span className="grip" title="Drag to reorder" aria-label={`Drag to reorder ${m.label}`} onPointerDown={(e) => start(e, id)} onPointerMove={move} onPointerUp={end} onPointerCancel={end}><Icon n="grip" /></span>}
     </li>); })}</ul>;
 }

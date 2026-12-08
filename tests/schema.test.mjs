@@ -596,3 +596,46 @@ test('athletes: a link for one player, viewer-level reads, own self-assessment, 
   assert.deepEqual((await me('select id from teams')).map((r) => r.id), [team]);
   assert.equal((await me('select my_assess_token($1) t', [team2]))[0].t, null);
 });
+
+test('athlete report: off until a coach turns it on, only the parts switched on, only their own results', async () => {
+  const db = await setup();
+  const bcs = (await db.query(`select id from organizations where slug='bcs'`)).rows[0].id;
+  const [team] = (await db.query(`select id from teams where org_id=$1 order by sort_order`, [bcs])).rows.map((r) => r.id);
+  const pids = [];
+  for (const n of ['HV01', 'HV02', 'HV03', 'HV04']) pids.push((await db.query(`insert into players (team_id, name) values ($1, $2) returning id`, [team, 'Athlete ' + n])).rows[0].id);
+  const [{ id: s1 }] = (await db.query(`insert into test_sessions (team_id, tested_on, battery) values ($1, '2026-11-02', 'full') returning id`, [team])).rows;
+  const [{ id: s2 }] = (await db.query(`insert into test_sessions (team_id, tested_on, battery) values ($1, '2026-12-01', 'full') returning id`, [team])).rows;
+  // day 1: four athletes (a median); day 2: only two (no median, it would show one athlete's number)
+  for (const [i, p] of pids.entries()) await db.query(`insert into test_results (session_id, player_id, team_id, values) values ($1, $2, $3, $4)`, [s1, p, team, JSON.stringify({ cmj_jh: 40 + i })]);
+  for (const p of pids.slice(0, 2)) await db.query(`insert into test_results (session_id, player_id, team_id, values) values ($1, $2, $3, '{"cmj_jh": 50}')`, [s2, p, team]);
+  await db.query(`insert into checkins (player_id, date, practice_rpe) values ($1, '2026-12-01', 6), ($2, '2026-12-01', 9)`, [pids[0], pids[1]]);
+  const [{ token }] = await as(db, U.josh, `insert into invites (org_id, role, player_id) values ($1, 'athlete', $2) returning token`, [bcs, pids[0]]);
+  await db.exec(`insert into auth.users values ('${U.other}', 'hv01@x.test')`);
+  await as(db, U.other, 'select accept_invite($1)', [token]);
+  const report = async () => (await as(db, U.other, 'select my_report($1) r', [team]))[0].r;
+  // off by default; staff aren't athletes; athletes still can't read the tables
+  assert.deepEqual(await report(), { on: false });
+  await assert.rejects(as(db, U.josh, 'select my_report($1)', [team]), /athlete/);
+  assert.equal((await as(db, U.other, 'select count(*)::int c from test_results'))[0].c, 0);
+  // an athlete can't switch it on for themselves
+  await assert.rejects(as(db, U.other, `insert into settings (team_id, key, value) values ($1, 'athlete_view', '{"on":true,"results":true}')`, [team]));
+  const set = (v) => as(db, U.josh, `insert into settings (team_id, key, value) values ($1, 'athlete_view', $2) on conflict (team_id, key) do update set value = excluded.value`, [team, JSON.stringify(v)]);
+  // results only: their own two days, no medians, no self-assessments
+  await set({ on: true, results: true, progress: false, assess: false });
+  let r = await report();
+  assert.deepEqual(r.mine.map((x) => x.values.cmj_jh).sort(), [40, 50]);
+  assert.ok(r.mine.every((x) => x.player_id === pids[0]));
+  assert.equal(r.sessions.length, 2); assert.equal(r.medians, undefined); assert.equal(r.checkins, undefined);
+  // progress: team median only where 3+ athletes tested
+  await set({ on: true, results: false, progress: true, assess: false });
+  r = await report();
+  assert.deepEqual(r.medians.map((m) => [m.tested_on, m.k, m.median]), [['2026-11-02', 'cmj_jh', 41.5]]);
+  // self-assessments only: their own check-ins, no testing
+  await set({ on: true, results: false, progress: false, assess: true });
+  r = await report();
+  assert.equal(r.mine, undefined);
+  assert.deepEqual(r.checkins.map((c) => c.practice_rpe), [6]);
+  // the main switch off hides everything again
+  await set({ on: false, results: true, progress: true, assess: true });
+  assert.deepEqual(await report(), { on: false });
+});

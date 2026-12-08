@@ -1393,3 +1393,13 @@ body.pb-is-dragging{cursor:grabbing;-webkit-user-select:none;user-select:none}
 .mwt-ghost{z-index:3;cursor:grabbing;pointer-events:none;box-shadow:0 6px 18px rgba(0,0,0,.25);outline:2px solid var(--accent)}
 .mw-when{font-size:11px;color:var(--muted);white-space:nowrap}
 @media print{.mwt{min-width:0;font-size:10px}.mwt-item{box-shadow:none}}
+/* athlete reports: what athletes see */
+.av-parts{list-style:none;margin:6px 0 0;padding:0;display:flex;flex-direction:column}
+.av-parts li{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 0;border-top:1px solid var(--line)}
+.av-parts li.off{opacity:.55}
+.av-sw{display:inline-flex;align-items:center;gap:8px;background:none;border:0;padding:4px;cursor:pointer;color:var(--fg);font:inherit;flex:none}
+.av-sw:disabled{cursor:not-allowed}
+.av-knob{width:38px;height:22px;border-radius:11px;background:var(--line);position:relative;transition:background .15s}
+.av-knob::after{content:'';position:absolute;top:3px;left:3px;width:16px;height:16px;border-radius:50%;background:#fff;box-shadow:0 1px 2px rgba(0,0,0,.3);transition:left .15s}
+.av-sw.on .av-knob{background:var(--accent)}.av-sw.on .av-knob::after{left:19px}
+.av-state{font-size:12px;font-weight:700;min-width:58px;text-align:left}

@@ -6,6 +6,10 @@
 // opens the athlete's whole history as one grid to fix or add to in bulk (AthleteTesting.jsx).
 // Below the testing, the athlete's self-assessments: check-in RPE and game-question averages with
 // completion % (AssessSummary), then their game-by-game answers (SelfAssess.jsx).
+// Athletes open the same report as "My report", but only when a coach switches it on, and only
+// the parts switched on (What athletes see, below the athlete list): testing results, progress
+// with the team median, self-assessments. The server hands them only their own data for those
+// parts (my_report), with team medians only where 3+ athletes tested.
 import { useEffect, useMemo, useState } from 'react';
 import { useHub, useMetrics } from '../lib/hub.jsx';
 import { fmtDate, todayISO } from '../lib/util.js';
@@ -23,6 +27,45 @@ import { addDays } from '../lib/sc.js';
 const PRESETS = [['season', 'This season'], ['3m', 'Last 3 months'], ['12m', 'Last 12 months'], ['all', 'All testing'], ['custom', 'Custom dates']];
 
 export default function AthleteReports() {
+  const H = useHub();
+  return H.isAthlete ? <MyReport key={H.teamId} /> : <CoachReports />;
+}
+
+/** An athlete's own report: the parts their coach shares, nothing else. */
+function MyReport() {
+  const H = useHub(); const t = H.team;
+  const [r, setR] = useState(null), [me, setMe] = useState(null);
+  useEffect(() => {
+    H.api.myReport(t.id).then(async (x) => { setR(x); if (x.on && x.player) { const ps = await H.api.listPlayers(t.id).catch(() => []); setMe(ps.find((p) => p.id === x.player) || { id: x.player, name: 'My report' }); } })
+      .catch(() => setR({ on: false }));
+  }, [t.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (!r || (r.on && !me && (r.results || r.progress || r.assess))) return <><PageHead title="My report" /><div className="loading">Loading…</div></>;
+  if (!r.on || !(r.results || r.progress || r.assess)) return <><PageHead title="My report" /><section className="card"><p className="muted" style={{ margin: 0 }}>Your coach hasn't shared your report yet. When they do, your testing and self-assessments show up here.</p></section></>;
+  return <Report p={me} tests={{ sessions: r.sessions || [], results: r.mine || [], teamFrom: r.team_from || null }} medians={r.medians || []} show={r} mine
+    assess={r.assess ? { checkins: r.checkins || [], assess: r.assessments || [], qs: r.questions || null } : null} />;
+}
+
+/** Coaches: what athletes see of their own report. Off until switched on; each part on its own. */
+const PARTS = [['results', 'Testing results', 'every testing day and its numbers'], ['progress', 'Progress', 'summary, best, change and charts with the team median'], ['assess', 'Self-assessments', 'their check-in RPE and game-question averages']];
+function AthleteView() {
+  const H = useHub(); const t = H.team;
+  const [v, setV] = useState(null);
+  useEffect(() => { H.api.getSetting(t.id, 'athlete_view').then((x) => setV(x || {})).catch(() => setV({})); }, [t.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (!v) return null;
+  const put = (patch, msg) => {
+    const old = v, n = { ...v, ...patch }; setV(n);
+    H.api.saveSetting(t.id, 'athlete_view', n).then(() => H.toast(msg)).catch((e) => { setV(old); H.toast('Could not save. ' + e.message); });
+  };
+  const sw = (on, label, onClick, disabled) => <button type="button" role="switch" aria-checked={on} aria-label={label} className={`av-sw ${on ? 'on' : ''}`} disabled={disabled} onClick={onClick}><span className="av-knob" /><span className="av-state">{on ? 'View' : 'View off'}</span></button>;
+  return <section className="card av-card">
+    <div className="card-head"><div><h2>What athletes see</h2><span className="muted small">Athletes open <b>My report</b> in their menu. They only ever see their own results; the team median only shows where at least 3 athletes tested.</span></div>
+      {sw(!!v.on, 'Athlete reports', () => put(v.on ? { on: false } : { on: true, ...(v.results === undefined ? { results: true, progress: true, assess: true } : {}) }, v.on ? 'Athletes can no longer see their report' : 'Athletes can now see their report'))}</div>
+    <ul className="av-parts">{PARTS.map(([k, l, d]) => <li key={k} className={v.on ? '' : 'off'}><span><b>{l}</b><span className="muted small"> · {d}</span></span>
+      {sw(!!v.on && !!v[k], l, () => put({ [k]: !v[k] }, `${l}: ${v[k] ? 'hidden from' : 'shown to'} athletes`), !v.on)}</li>)}</ul>
+  </section>;
+}
+
+function CoachReports() {
   const H = useHub(); const t = H.team;
   const { roster, photos } = useRoster();
   const [tests, setTests] = useState(null), [pid, setPid] = useState(null), [q, setQ] = useState(''), [edit, setEdit] = useState(false);
@@ -48,10 +91,12 @@ export default function AthleteReports() {
           <span className="ar-who"><b>{x.num ? `#${x.num} ` : ''}{x.name}</b><span className="muted small">{[x.position, s.n ? `${s.n} testing day${s.n === 1 ? '' : 's'} · last ${fmtDate(s.last, true)}` : 'No testing yet'].filter(Boolean).join(' · ')}</span></span>
           <Icon n="chev" /></button></li>; })}</ul>}
     </section>
+    {H.isCoach && <AthleteView />}
   </>;
 }
 
-function Report({ p, photo, tests, assess, reloadAssess, back, onEdit, reload }) {
+const ALL = { results: true, progress: true, assess: true };
+function Report({ p, photo, tests, assess, reloadAssess, back, onEdit, reload, show = ALL, medians = null, mine = false }) {
   const H = useHub(); const M = useMetrics(); const t = H.team; const prof = testProfile(t, H.orgOf(t)); const today = todayISO();
   const [preset, setPreset] = useState('season');
   // a coach changed one test result from a chart point: the athlete's other results that day stay
@@ -62,12 +107,18 @@ function Report({ p, photo, tests, assess, reloadAssess, back, onEdit, reload })
   };
   const [custom, setCustom] = useState(() => reportRange('season', today, tests.teamFrom));
   const range = preset === 'custom' ? custom : reportRange(preset, today, tests.teamFrom);
-  const h = useMemo(() => athleteHistory(tests.sessions, tests.results, tests.teamFrom, p.id, range.from, range.to, prof), [tests, p.id, range.from, range.to, prof]);
+  const h = useMemo(() => {
+    const x = athleteHistory(tests.sessions, tests.results, tests.teamFrom, p.id, range.from, range.to, prof);
+    if (!medians) return x;
+    // an athlete only has their own results here: the team median comes from the server (3+ athletes)
+    const inR = (d) => (!range.from || d >= range.from) && (!range.to || d <= range.to);
+    return { ...x, tests: x.tests.map((y) => ({ ...y, team: medians.filter((m) => m.k === y.k && inR(m.tested_on)).map((m) => ({ date: m.tested_on, median: m.median })) })) };
+  }, [tests, p.id, range.from, range.to, prof, medians]);
   const cols = metricOrder(prof).filter((k) => h.days.some((d) => d.values[k] !== undefined && d.values[k] !== null && d.values[k] !== ''));
   const span = range.from || range.to ? `${range.from ? fmtDate(range.from, true) : 'First test'} to ${range.to ? fmtDate(range.to, true) : 'today'}` : 'All testing';
   const pct = (c) => `${c > 0 ? '▲' : c < 0 ? '▼' : ''} ${Math.abs(c * 100).toFixed(1)}%`;
   return <>
-    <PageHead title="Athlete reports" actions={<><button className="btn" onClick={back}>← All athletes</button>{H.isCoach && <button className="btn" onClick={onEdit}><Icon n="edit" /> Edit testing</button>}<button className="btn primary" onClick={() => window.print()}><Icon n="clipboard" /> Print / PDF</button></>} />
+    <PageHead title={mine ? 'My report' : 'Athlete reports'} actions={<>{back && <button className="btn" onClick={back}>← All athletes</button>}{H.isCoach && <button className="btn" onClick={onEdit}><Icon n="edit" /> Edit testing</button>}<button className="btn primary" onClick={() => window.print()}><Icon n="clipboard" /> Print / PDF</button></>} />
     <header className="print-only gp-head"><Logo t={t} cls="gp-logo" /><div className="gp-title"><div className="gp-team">{t.name}</div><div className="gp-meta">Athlete testing report · {span}</div></div><div className="gp-tag">Athlete report</div></header>
     <section className="card ar-head">
       <Avatar p={p} url={photo} size={72} />
@@ -79,8 +130,8 @@ function Report({ p, photo, tests, assess, reloadAssess, back, onEdit, reload })
           <input type="date" className="input" value={custom.to} onChange={(e) => setCustom({ ...custom, to: e.target.value })} aria-label="To" /></>}
       </div>
     </section>
-    {!h.days.length ? <section className="card"><p className="muted" style={{ margin: 0 }}>No testing for {p.name} in this time frame. Try <b>All testing</b>, or add results with <b>Edit testing</b>.</p></section> : <>
-      <section className="card ar-sec">
+    {!(show.results || show.progress) ? null : !h.days.length ? <section className="card"><p className="muted" style={{ margin: 0 }}>{mine ? 'No testing in this time frame. Try ' : `No testing for ${p.name} in this time frame. Try `}<b>All testing</b>{mine ? '.' : <>, or add results with <b>Edit testing</b>.</>}</p></section> : <>
+      {show.progress && <><section className="card ar-sec">
         <div className="card-head"><h2>Summary</h2><span className="muted small">Change: latest vs first in this time frame (up is better; a faster time counts as up)</span></div>
         <div className="tbl-wrap"><table className="tbl ar-sum"><thead><tr><th>Test</th><th className="num">First</th><th className="num">Latest</th><th className="num">Change</th><th className="num">Best</th><th className="num">Team median</th><th className="num">Tests</th></tr></thead>
           <tbody>{h.tests.map((x) => { const m = M[x.k], tm = x.team[x.team.length - 1]; return <tr key={x.k}>
@@ -92,19 +143,19 @@ function Report({ p, photo, tests, assess, reloadAssess, back, onEdit, reload })
             <td className="num tnum">{tm ? fmt(x.k, tm.median) : '—'}{tm && <div className="muted small">{fmtDate(tm.date)}</div>}</td>
             <td className="num tnum muted">{x.pts.length}</td></tr>; })}</tbody></table></div>
       </section>
-      <div className="ar-charts">{h.tests.map((x) => <Chart key={x.k} x={x} m={M[x.k]} onSave={H.isCoach ? savePoint : null} />)}</div>
-      <section className="card ar-sec">
+      <div className="ar-charts">{h.tests.map((x) => <Chart key={x.k} x={x} m={M[x.k]} onSave={H.isCoach && !mine ? savePoint : null} />)}</div></>}
+      {show.results && <section className="card ar-sec">
         <div className="card-head"><h2>All results</h2>{h.days.some((d) => d.individual) && <span className="muted small">* individual testing day</span>}</div>
         <div className="tbl-wrap"><table className="tbl ar-all"><thead><tr><th>Date</th>{cols.map((k) => <th key={k} className="num">{M[k].label}</th>)}</tr></thead>
           <tbody>{h.days.map((d, i) => <tr key={d.date + i}><td>{fmtDate(d.date, true)}{d.individual ? ' *' : ''}</td>{cols.map((k) => <td key={k} className={M[k].text ? '' : 'num tnum'}>{d.values[k] === undefined || d.values[k] === '' ? '–' : fmt(k, d.values[k])}</td>)}</tr>)}</tbody></table></div>
-      </section>
-      <p className="muted small ar-foot">Team median: team testing days only. Individual testing days count for the athlete. Results are the athlete's own; nothing here is estimated.</p>
+      </section>}
+      {show.progress && <p className="muted small ar-foot">Team median: team testing days only. Individual testing days count for the athlete. Results are the athlete's own; nothing here is estimated.</p>}
     </>}
-    {H.isCoach && <section className="card ar-sec">
+    {(mine ? show.assess && assess : H.isCoach) && <section className="card ar-sec">
       <div className="card-head"><h2>Self-assessments</h2><span className="muted small">Daily check-in RPE (1–10) after practice and gym, game question averages, and how many they completed</span></div>
       <AssessSummary p={p} data={assess} frames={[['Last 7 days', addDays(today, -6), today], ['Last 28 days', addDays(today, -27), today], [(PRESETS.find(([k]) => k === preset) || [])[1] || 'Range', range.from || '', range.to || '']]} />
-      <h3 className="ar-subh">Game by game</h3>
-      {assess ? <PlayerFile p={p} list={assess.assess} qs={assess.qs} reload={reloadAssess} /> : null}
+      {!mine && <h3 className="ar-subh">Game by game</h3>}
+      {assess && !mine ? <PlayerFile p={p} list={assess.assess} qs={assess.qs} reload={reloadAssess} /> : null}
     </section>}
   </>;
 }

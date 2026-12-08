@@ -238,6 +238,8 @@ export const api = {
   async deleteCheckin(playerId, date) { ok(await supabase.from('checkins').delete().eq('player_id', playerId).eq('date', date)); },
   async checkinSubmit(token, date, practice, gym, note) { return ok(await supabase.rpc('checkin_submit', { p_token: token, p_date: date, p_practice: practice ?? null, p_gym: gym ?? null, p_note: note || '' })); },
   /** A signed-in athlete's own link token for this team, or null. */
+  /** The athlete's own report: only the parts their coach switched on (my_report checks it). */
+  async myReport(teamId) { return ok(await supabase.rpc('my_report', { p_team: teamId })); },
   async myAssessToken(teamId) { return ok(await supabase.rpc('my_assess_token', { p_team: teamId })); },
   /** Reads a public roster page through the roster-import function: { tables } or throws. */
   async fetchRosterPage(teamId, url) {
