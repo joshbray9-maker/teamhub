@@ -13,6 +13,7 @@ import { METRICS, BATTERIES, batteryCols, metricOrder, seasonSheet, testProfile,
 import { parseTsv } from '../lib/imports.js';
 import { byNumber } from './Roster.jsx';
 import Modal from '../components/Modal.jsx';
+import EditCell from '../components/EditCell.jsx';
 import Icon from '../components/Icon.jsx';
 import InjuryFlag from '../components/InjuryFlag.jsx';
 import ImportSource from '../components/ImportSource.jsx';
@@ -126,6 +127,11 @@ function EntryGrid({ d, session, onSaved }) {
     catch (e) { H.toast('Could not save. ' + e.message); }
     finally { setBusy(false); }
   };
+  // the testing day's date: click it to change it (results stay with the session)
+  const setDate = async (v) => {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(v)) return;
+    try { await H.api.updateTestSession(session.id, { tested_on: v }); H.toast(`Moved to ${fmtDate(v, true)}`); await onSaved(); } catch (e) { H.toast('Could not change the date. ' + e.message); }
+  };
   const setIndividual = async (on) => { try { await H.api.updateTestSession(session.id, { individual: on }); H.toast(on ? 'Individual testing: left out of team averages' : 'Counts in team averages again'); await onSaved(); } catch (e) { H.toast('Could not save. ' + e.message); } };
   const importRows = () => H.openDialog((c) => <ImportTests roster={rows} cols={cols} close={c} onUse={(vals) => setCells((cur) => {
     const n = { ...cur }; Object.entries(vals).forEach(([pid, v]) => { n[pid] = { ...n[pid], ...Object.fromEntries(Object.entries(v).filter(([k]) => cols.includes(k)).map(([k, x]) => [k, String(x)])) }; }); return n;
@@ -133,7 +139,7 @@ function EntryGrid({ d, session, onSaved }) {
   const filled = rows.filter((p) => cols.some((k) => cellValue(k, (cells[p.id] || {})[k]) !== null)).length;
   if (!rows.length) return <section className="card"><p className="muted" style={{ margin: 0 }}>Add players in the <a href="#" onClick={(e) => { e.preventDefault(); H.go('roster'); }}>Roster</a> tab first; they fill the Name column here.</p></section>;
   return <section className="card">
-    <div className="card-head"><div><h2>{BATTERIES[session.battery].label}</h2><span className="muted small">{fmtDate(session.tested_on, true)} · {filled} of {rows.length} players entered</span>
+    <div className="card-head"><div><h2>{BATTERIES[session.battery].label}</h2><span className="muted small"><EditCell type="date" value={session.tested_on} label="testing date" onSave={setDate}>{fmtDate(session.tested_on, true)}</EditCell> · {filled} of {rows.length} players entered</span>
       <label className="small ts-ind"><input type="checkbox" className="cb" checked={!!session.individual} onChange={(e) => setIndividual(e.target.checked)} /> Individual testing: only for these athletes, left out of team averages</label></div>
       <div className="acts"><button className="btn" onClick={importRows}><Icon n="refresh" /> Import: file or paste</button><button className="btn primary" disabled={!dirty || busy} onClick={save}>{busy ? 'Saving…' : dirty ? 'Save results' : 'Saved'}</button></div></div>
     <p className="muted small" style={{ margin: 0 }}>Type results, or copy a block of cells from a spreadsheet, click the first cell and paste (⌘V). Use the same column order as here. Leave a cell blank if the test wasn't done.</p>
