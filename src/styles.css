@@ -1433,3 +1433,5 @@ body.pb-is-dragging{cursor:grabbing;-webkit-user-select:none;user-select:none}
 .to-rank .track{fill:rgb(255 255 255 / .6);stroke:rgb(0 0 0 / .12)}
 .to-rank .sd{stroke:rgb(0 0 0 / .14);stroke-dasharray:2 4}
 .to-rank .mean{stroke:#111827;stroke-width:1.6;stroke-dasharray:5 4}
+.to-rank .av.sm{font-size:12px}
+.to-rank .sdv{font-weight:500;fill:var(--muted)}

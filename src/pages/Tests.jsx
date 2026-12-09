@@ -3,7 +3,7 @@
 // and the battery's test columns start empty. Type or paste straight into the grid, or import a
 // file / pasted sheet. Bulk import takes a whole season's sheet (a Date column plus names and
 // tests) and files each day into its own session. The coaches view charts the team's median change across every metric
-// (top) and each metric's history in its own box, under a team overview (z/T-scores, compare, web maps).
+// (top) and each metric's history in its own box, and the Team overview tab scores every athlete against the team (T/z-scores, compare, web maps).
 // Gym groups: from each athlete's latest full testing against the targets the coach sets
 // (formula in lib/testing.js), with a manual move per player.
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -44,7 +44,8 @@ export default function Tests() {
   const H = useHub();
   const [d, reload] = useTestData();
   const [pick, setView] = useState('enter');
-  const view = H.isCoach ? pick : 'trends'; // sports med: read-only Coaches view
+  const tabs = H.isCoach ? [['enter', 'Enter results'], ['overview', 'Team overview'], ['trends', 'Coaches view']] : [['overview', 'Team overview'], ['trends', 'Coaches view']];
+  const view = tabs.some(([k]) => k === pick) ? pick : 'trends'; // sports med: read-only overview and Coaches view
   const [sid, setSid] = useState(null);
   useEffect(() => { if (d && (!sid || !d.sessions.some((s) => s.id === sid)) && d.sessions.length) setSid(d.sessions[d.sessions.length - 1].id); }, [d]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!H.seesMed) return <StaffOnly what="Test results" />;
@@ -60,7 +61,7 @@ export default function Tests() {
   const bulk = () => H.openDialog((c) => <BulkImport d={d} close={c} onDone={async () => { await reload(); setView('enter'); }} />);
   return <>
     <div className="ts-bar">
-      {H.isCoach && <div className="seg" role="tablist">{[['enter', 'Enter results'], ['trends', 'Coaches view']].map(([k, l]) => <button key={k} role="tab" aria-selected={view === k} className={view === k ? 'on' : ''} onClick={() => setView(k)}>{l}</button>)}</div>}
+      {<div className="seg" role="tablist">{tabs.map(([k, l]) => <button key={k} role="tab" aria-selected={view === k} className={view === k ? 'on' : ''} onClick={() => setView(k)}>{l}</button>)}</div>}
       {view === 'enter' && <>
         <select className="select ts-pick" value={sid || ''} onChange={(e) => setSid(e.target.value)} aria-label="Testing session" disabled={!d.sessions.length}>
           {!d.sessions.length && <option value="">No sessions yet</option>}
@@ -71,7 +72,8 @@ export default function Tests() {
         {session && <button className="btn ghost danger" onClick={del}><Icon n="trash" /> Delete session</button>}
       </>}
     </div>
-    {view === 'trends' ? <Trends d={d} onReload={reload} />
+    {view === 'overview' ? <TeamOverview d={d} />
+      : view === 'trends' ? <Trends d={d} onReload={reload} />
       : !session ? <section className="card"><div className="empty-state"><b>No testing sessions yet</b><span className="muted small">Start one with <b>New session</b>: pick the date and the battery (weekly readiness or full team testing). The roster fills in the names; enter or paste the results.</span></div></section>
         : <EntryGrid key={session.id} d={d} session={session} onSaved={reload} />}
   </>;
@@ -319,7 +321,6 @@ function Trends({ d, onReload }) {
   const dates = [...new Set(keys.flatMap((k) => series[k].map((p) => p.date)))].sort();
   return <>
     {fromBar}
-    <TeamOverview d={d} />
     <section className="card">
       <div className="card-head"><div><h2>Team trend</h2><span className="muted small">Median change since each test's first session. Up is better (a faster time counts as up). Bodyweight and EUR aren't charted here.</span></div></div>
       <div className="tr-legend">{trend.map((k) => <button key={k} className={hide[k] ? 'off' : ''} onClick={() => setHide({ ...hide, [k]: !hide[k] })}><i style={{ background: COLORS[k] }} />{M[k].label}</button>)}</div>

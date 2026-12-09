@@ -57,6 +57,10 @@ export default function TeamOverview({ d }) {
       </>}
     </div>
     <div className="tr-legend to-metrics" aria-label="Tests shown">{avail.map((k) => <button key={k} className={off[k] ? 'off' : ''} aria-pressed={!off[k]} onClick={() => setOff({ ...off, [k]: !off[k] })}><i style={{ background: col[k] }} />{M[k].label}</button>)}</div>
+    {keys.length > 0 && <><h3 className="to-sub">All tests <span className="muted small">one row per test, one dot per athlete{cmp === 'two' && players.length > 1 ? ' · the two athletes you are comparing are ringed' : ''} · right: team mean ± SD</span></h3>
+      <AllTests keys={keys} M={M} mode={mode} show={show} players={players} scores={scores} stats={stats} values={values} name={name} sport={H.team && H.team.sport} col={col}
+        mark={cmp === 'two' && players.length > 1 ? [pa, pb].map((p, i) => ({ id: p.id, color: PAL[i] })) : []} />
+      <h3 className="to-sub">{cmp === 'two' ? 'Two athletes' : cmp === 'pos' ? 'By position' : 'Athletes ranked'} <span className="muted small">{cmp === 'team' ? 'highest average at the top' : 'against the team mean (dashed ring)'}</span></h3></>}
     {!keys.length ? <p className="muted">Switch on at least one test.</p>
       : cmp === 'two' ? (players.length < 2 ? <p className="muted">Comparing needs two athletes with results.</p> : <Compare keys={keys} M={M} mode={mode} show={show} stats={stats} values={values}
         series={[pa, pb].map((p, i) => ({ id: p.id, label: name(p), z: scores[p.id], color: PAL[i] }))} />)
@@ -70,6 +74,33 @@ export default function TeamOverview({ d }) {
 }
 
 const MPAL = ['#2563eb', '#ea580c', '#7c3aed', '#059669', '#db2777', '#0891b2', '#a16207', '#4f46e5', '#dc2626', '#0d9488', '#9333ea', '#65a30d', '#be185d', '#1e40af', '#b45309', '#334155', '#15803d'];
+/** One chart for every test: a row per test, each athlete a dot on the score scale, over the sport's surface. */
+function AllTests({ keys, M, mode, show, players, scores, stats, values, name, sport, col, mark }) {
+  const W = 780, NM = 120, AV = 110, TOP = 26, RH = 34, BOT = 30;
+  const x0 = NM, x1 = W - AV, h = TOP + keys.length * RH + BOT;
+  const X = (z) => x0 + ((Math.max(-LIM, Math.min(LIM, z)) + LIM) / (2 * LIM)) * (x1 - x0);
+  const tick = (z) => (mode === 't' ? String(50 + 10 * z) : z === 0 ? '0' : (z > 0 ? '+' : '') + z);
+  const unit = (k, v) => `${fmt(k, v)}${M[k].unit ? ` ${M[k].unit}` : ''}`;
+  return <div className="tbl-wrap"><svg className="to-rank" viewBox={`0 0 ${W} ${h}`} role="img" aria-label="Every test: each athlete's score against the team mean">
+    <Surface sport={sport} x0={x0} y0={TOP - 8} x1={x1} y1={h - BOT + 8} cx={X(0)} sd={X(1) - X(0)} id="to-srf-all" />
+    {[-3, -2, -1, 0, 1, 2, 3].map((z) => <g key={z}>
+      <line x1={X(z)} x2={X(z)} y1={TOP - 8} y2={h - BOT + 8} className={z === 0 ? 'mean' : 'sd'} />
+      <text x={X(z)} y={TOP - 13} className="ax" textAnchor="middle">{tick(z)}</text></g>)}
+    <text x={X(0)} y={h - 6} className="ax" textAnchor="middle">team mean</text>
+    <text x={x0 + 4} y={h - 6} className="ax">◀ below the team</text><text x={x1 - 4} y={h - 6} className="ax" textAnchor="end">above the team ▶</text>
+    <text x={W - 4} y={TOP - 13} className="ax" textAnchor="end">team mean ± SD</text>
+    {keys.map((k, i) => { const y = TOP + i * RH + RH / 2; const zs = players.map((p) => scores[p.id][k]).filter((z) => z !== undefined);
+      return <g key={k}>
+        <text x={NM - 8} y={y + 4} className="nm" textAnchor="end">{M[k].label}</text>
+        <rect x={x0 + 4} y={y - 10} width={x1 - x0 - 8} height={20} rx={10} className="track" />
+        {zs.length > 1 && <line x1={X(Math.min(...zs))} x2={X(Math.max(...zs))} y1={y} y2={y} stroke={col[k]} strokeWidth="3" strokeOpacity=".35" strokeLinecap="round" />}
+        {players.filter((p) => scores[p.id][k] !== undefined).map((p) => <circle key={p.id} cx={X(scores[p.id][k])} cy={y} r="5" fill={col[k]} fillOpacity=".8" stroke="#fff" strokeWidth="1.2">
+          <title>{`${name(p)} · ${M[k].label}: ${show(scores[p.id][k])}${values[p.id] && values[p.id][k] !== undefined ? ` (${unit(k, values[p.id][k])})` : ''}`}</title></circle>)}
+        {mark.filter((m) => scores[m.id] && scores[m.id][k] !== undefined).map((m) => <circle key={m.id} cx={X(scores[m.id][k])} cy={y} r="8.5" fill="none" stroke={m.color} strokeWidth="2.5" />)}
+        <text x={W - 4} y={y + 4} className="av sm" textAnchor="end">{unit(k, stats[k].mean)} <tspan className="sdv">± {fmt(k, stats[k].sd)}</tspan></text>
+      </g>; })}
+  </svg></div>;
+}
 /** Main chart: athletes ranked top to bottom by their average score, each on a horizontal line
  *  through the team mean, with a dot per test and a bar to their average, over the sport's surface. */
 function Ranked({ rows, keys, M, mode, show, values, name, sport, col }) {
