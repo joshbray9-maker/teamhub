@@ -459,52 +459,41 @@ export function athleteSave(rows, sessions, results, playerId, sport) {
   };
 }
 
-/* ---------- Team overview: z-scores / T-scores ---------- */
-// Plain statistics, no coaching thresholds: z = (value − team mean) / team SD (sample SD), and
-// T = 50 + 10·z. For tests where lower is better (timed drills) the sign is flipped so a positive
-// score always means better than the team; neutral tests (bodyweight, EUR, TTPF…) keep the raw sign.
-/** Each player's value per metric: from one session (sessionId), or each player's latest result
- *  per metric across the given sessions (sessionId null). → { [playerId]: { [k]: number } } */
-export function latestValues(sessions, results, keys, sessionId = null) {
+/* ---------- Team overview: ranking and who is improving ---------- */
+// Plain ranks, no scores or thresholds (Josh, 2026-12-09: "who's where in relation to the team and
+// who's improving and who's not"). Rank 1 = best (fastest for timed tests); ties share a rank.
+// Improving = the athlete's result vs their own previous result on that test, better or worse
+// (any change counts, there is no "meaningful change" cut-off).
+/** sessions: the team's counted sessions; sessionId null = each athlete's latest result per test.
+ *  → { cells: {pid: {k: {value, date, rank, n, prev, prevDate, change: 'up'|'down'|'same'|null}}},
+ *      order: [{pid, pos, avgRank, tests, up, down, trend: 'up'|'down'|'mixed'|null}] best first } */
+export function teamRanking(sessions, results, keys, sessionId = null) {
   const date = Object.fromEntries(sessions.map((s) => [s.id, s.tested_on]));
-  const out = {}, when = {};
-  results.filter((r) => (sessionId ? r.session_id === sessionId : date[r.session_id] !== undefined)).forEach((r) => {
-    for (const k of keys) {
-      const v = num((r.values || {})[k]); if (v === null) continue;
-      const d = date[r.session_id], w = (when[r.player_id] = when[r.player_id] || {});
-      if (w[k] === undefined || d >= w[k]) { w[k] = d; (out[r.player_id] = out[r.player_id] || {})[k] = v; }
-    }
+  const cut = sessionId ? date[sessionId] : null;
+  const hist = {}; // pid → k → [{date, value}] oldest first, up to the chosen day
+  results.forEach((r) => {
+    const d = date[r.session_id]; if (d === undefined || (cut && d > cut)) return;
+    for (const k of keys) { const v = num((r.values || {})[k]); if (v === null) continue; ((hist[r.player_id] = hist[r.player_id] || {})[k] = hist[r.player_id][k] || []).push({ date: d, value: v, sid: r.session_id }); }
   });
-  return out;
-}
-/** values: { [playerId]: { [k]: number } } → { stats: {k: {mean, sd, n}}, scores: {playerId: {k: z}} }.
- *  A metric needs at least 2 results and some spread to be scored. */
-export function zScores(values, keys) {
-  const stats = {}, scores = {};
+  const cells = {};
+  for (const [pid, byK] of Object.entries(hist)) for (const [k, h] of Object.entries(byK)) {
+    h.sort((a, b) => a.date.localeCompare(b.date));
+    const cur = h[h.length - 1]; if (sessionId && cur.sid !== sessionId) continue;
+    const prev = h.length > 1 ? h[h.length - 2] : null;
+    let change = null;
+    if (prev) { const diff = (cur.value - prev.value) * (METRICS[k] && METRICS[k].lower ? -1 : 1); change = diff > 0 ? 'up' : diff < 0 ? 'down' : 'same'; }
+    (cells[pid] = cells[pid] || {})[k] = { value: cur.value, date: cur.date, prev: prev ? prev.value : null, prevDate: prev ? prev.date : null, change };
+  }
   for (const k of keys) {
-    const v = Object.values(values).map((x) => x[k]).filter((x) => x !== undefined && x !== null);
-    const m = mean(v); const sd = v.length > 1 ? Math.sqrt(v.reduce((s, x) => s + (x - m) ** 2, 0) / (v.length - 1)) : null;
-    stats[k] = { mean: m, sd, n: v.length };
-    if (!sd) continue;
-    for (const [pid, x] of Object.entries(values)) if (x[k] !== undefined && x[k] !== null) {
-      (scores[pid] = scores[pid] || {})[k] = ((x[k] - m) / sd) * (METRICS[k] && METRICS[k].lower ? -1 : 1);
-    }
+    const lower = METRICS[k] && METRICS[k].lower;
+    const list = Object.entries(cells).filter(([, c]) => c[k]).map(([pid, c]) => [pid, c[k].value]).sort((a, b) => (lower ? a[1] - b[1] : b[1] - a[1]));
+    list.forEach(([pid, v]) => { cells[pid][k].rank = 1 + list.filter(([, w]) => (lower ? w < v : w > v)).length; cells[pid][k].n = list.length; });
   }
-  return { stats, scores };
+  const order = Object.entries(cells).map(([pid, c]) => {
+    const ks = keys.filter((k) => c[k]);
+    const up = ks.filter((k) => c[k].change === 'up').length, down = ks.filter((k) => c[k].change === 'down').length;
+    return { pid, tests: ks.length, avgRank: mean(ks.map((k) => c[k].rank)), up, down, trend: up + down === 0 ? null : up > down ? 'up' : down > up ? 'down' : 'mixed' };
+  }).filter((o) => o.tests).sort((a, b) => a.avgRank - b.avgRank);
+  order.forEach((o) => { o.pos = 1 + order.filter((x) => x.avgRank < o.avgRank).length; });
+  return { cells, order };
 }
-export const tScore = (z) => (z === null || z === undefined ? null : 50 + 10 * z);
-/** Mean score per group (e.g. position) from per-player z-scores. groupOf: playerId → label. */
-export function groupScores(scores, keys, groupOf) {
-  const acc = {};
-  for (const [pid, s] of Object.entries(scores)) {
-    const g = groupOf(pid); if (!g) continue;
-    const a = (acc[g] = acc[g] || { n: 0, sum: {}, cnt: {} }); a.n += 1;
-    for (const k of keys) if (s[k] !== undefined) { a.sum[k] = (a.sum[k] || 0) + s[k]; a.cnt[k] = (a.cnt[k] || 0) + 1; }
-  }
-  return Object.fromEntries(Object.entries(acc).map(([g, a]) => [g, { n: a.n, z: Object.fromEntries(keys.filter((k) => a.cnt[k]).map((k) => [k, a.sum[k] / a.cnt[k]])) }]));
-}
-// Which score the team overview shows, by sample size (Josh, 2026-12-08: "t or z depending on
-// sample size"). The cut-off is the usual statistics rule of thumb (n ≥ 30 → z), not a coaching
-// rule; change it here if Josh wants a different one.
-export const Z_MIN_SAMPLE = 30;
-export const scoreKind = (n) => (n >= Z_MIN_SAMPLE ? 'z' : 't');
