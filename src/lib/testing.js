@@ -458,3 +458,53 @@ export function athleteSave(rows, sessions, results, playerId, sport) {
     full: [...full], bad,
   };
 }
+
+/* ---------- Team overview: z-scores / T-scores ---------- */
+// Plain statistics, no coaching thresholds: z = (value − team mean) / team SD (sample SD), and
+// T = 50 + 10·z. For tests where lower is better (timed drills) the sign is flipped so a positive
+// score always means better than the team; neutral tests (bodyweight, EUR, TTPF…) keep the raw sign.
+/** Each player's value per metric: from one session (sessionId), or each player's latest result
+ *  per metric across the given sessions (sessionId null). → { [playerId]: { [k]: number } } */
+export function latestValues(sessions, results, keys, sessionId = null) {
+  const date = Object.fromEntries(sessions.map((s) => [s.id, s.tested_on]));
+  const out = {}, when = {};
+  results.filter((r) => (sessionId ? r.session_id === sessionId : date[r.session_id] !== undefined)).forEach((r) => {
+    for (const k of keys) {
+      const v = num((r.values || {})[k]); if (v === null) continue;
+      const d = date[r.session_id], w = (when[r.player_id] = when[r.player_id] || {});
+      if (w[k] === undefined || d >= w[k]) { w[k] = d; (out[r.player_id] = out[r.player_id] || {})[k] = v; }
+    }
+  });
+  return out;
+}
+/** values: { [playerId]: { [k]: number } } → { stats: {k: {mean, sd, n}}, scores: {playerId: {k: z}} }.
+ *  A metric needs at least 2 results and some spread to be scored. */
+export function zScores(values, keys) {
+  const stats = {}, scores = {};
+  for (const k of keys) {
+    const v = Object.values(values).map((x) => x[k]).filter((x) => x !== undefined && x !== null);
+    const m = mean(v); const sd = v.length > 1 ? Math.sqrt(v.reduce((s, x) => s + (x - m) ** 2, 0) / (v.length - 1)) : null;
+    stats[k] = { mean: m, sd, n: v.length };
+    if (!sd) continue;
+    for (const [pid, x] of Object.entries(values)) if (x[k] !== undefined && x[k] !== null) {
+      (scores[pid] = scores[pid] || {})[k] = ((x[k] - m) / sd) * (METRICS[k] && METRICS[k].lower ? -1 : 1);
+    }
+  }
+  return { stats, scores };
+}
+export const tScore = (z) => (z === null || z === undefined ? null : 50 + 10 * z);
+/** Mean score per group (e.g. position) from per-player z-scores. groupOf: playerId → label. */
+export function groupScores(scores, keys, groupOf) {
+  const acc = {};
+  for (const [pid, s] of Object.entries(scores)) {
+    const g = groupOf(pid); if (!g) continue;
+    const a = (acc[g] = acc[g] || { n: 0, sum: {}, cnt: {} }); a.n += 1;
+    for (const k of keys) if (s[k] !== undefined) { a.sum[k] = (a.sum[k] || 0) + s[k]; a.cnt[k] = (a.cnt[k] || 0) + 1; }
+  }
+  return Object.fromEntries(Object.entries(acc).map(([g, a]) => [g, { n: a.n, z: Object.fromEntries(keys.filter((k) => a.cnt[k]).map((k) => [k, a.sum[k] / a.cnt[k]])) }]));
+}
+// Which score the team overview shows, by sample size (Josh, 2026-12-08: "t or z depending on
+// sample size"). The cut-off is the usual statistics rule of thumb (n ≥ 30 → z), not a coaching
+// rule; change it here if Josh wants a different one.
+export const Z_MIN_SAMPLE = 30;
+export const scoreKind = (n) => (n >= Z_MIN_SAMPLE ? 'z' : 't');

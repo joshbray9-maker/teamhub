@@ -3,7 +3,7 @@
 // and the battery's test columns start empty. Type or paste straight into the grid, or import a
 // file / pasted sheet. Bulk import takes a whole season's sheet (a Date column plus names and
 // tests) and files each day into its own session. The coaches view charts the team's median change across every metric
-// (top) and each metric's history in its own box.
+// (top) and each metric's history in its own box, under a team overview (z/T-scores, compare, web maps).
 // Gym groups: from each athlete's latest full testing against the targets the coach sets
 // (formula in lib/testing.js), with a manual move per player.
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -17,6 +17,7 @@ import EditCell from '../components/EditCell.jsx';
 import Icon from '../components/Icon.jsx';
 import InjuryFlag from '../components/InjuryFlag.jsx';
 import ImportSource from '../components/ImportSource.jsx';
+import TeamOverview from '../components/TeamOverview.jsx';
 
 const COLORS = { cmj_jh: '#2563eb', rsimod: '#d97706', sj_jh: '#7c3aed', imtp_pf: '#dc2626', rel_pf: '#db2777', fly10: '#059669', cooper: '#0891b2',
   bw: '#64748b', abalakov: '#4f46e5', eur: '#a16207', t505: '#0d9488', cassivi: '#c026d3', sprint20: '#ea580c' };
@@ -318,6 +319,7 @@ function Trends({ d, onReload }) {
   const dates = [...new Set(keys.flatMap((k) => series[k].map((p) => p.date)))].sort();
   return <>
     {fromBar}
+    <TeamOverview d={d} />
     <section className="card">
       <div className="card-head"><div><h2>Team trend</h2><span className="muted small">Median change since each test's first session. Up is better (a faster time counts as up). Bodyweight and EUR aren't charted here.</span></div></div>
       <div className="tr-legend">{trend.map((k) => <button key={k} className={hide[k] ? 'off' : ''} onClick={() => setHide({ ...hide, [k]: !hide[k] })}><i style={{ background: COLORS[k] }} />{M[k].label}</button>)}</div>
