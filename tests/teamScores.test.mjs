@@ -24,6 +24,8 @@ test('improving: latest vs the athlete\'s own previous result', () => {
   assert.equal(cells.a.cmj_jh.change, 'up'); assert.equal(cells.a.fly10.change, 'down'); // slower = worse
   assert.equal(cells.b.cmj_jh.change, 'down'); assert.equal(cells.c.cmj_jh.change, null);
   const o = Object.fromEntries(order.map((x) => [x.pid, x]));
+  assert.ok(Math.abs(cells.a.cmj_jh.pct - 1 / 3) < 1e-9); assert.ok(cells.a.fly10.pct < 0); // 30→40 cm = +33%, slower = negative
+  assert.ok(Math.abs(o.a.progress - (1 / 3 - 0.1 / 1.5) / 2) < 1e-9); assert.equal(o.c.progress, null);
   assert.equal(o.a.trend, 'mixed'); assert.equal(o.b.trend, 'down'); assert.equal(o.c.trend, null);
 });
 

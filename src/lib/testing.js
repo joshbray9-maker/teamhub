@@ -463,10 +463,11 @@ export function athleteSave(rows, sessions, results, playerId, sport) {
 // Plain ranks, no scores or thresholds (Josh, 2026-12-09: "who's where in relation to the team and
 // who's improving and who's not"). Rank 1 = best (fastest for timed tests); ties share a rank.
 // Improving = the athlete's result vs their own previous result on that test, better or worse
-// (any change counts, there is no "meaningful change" cut-off).
+// (any change counts, there is no "meaningful change" cut-off). pct = % change, + = better (a faster
+// time counts as +); overall progress = the mean of an athlete's % changes across the tests shown.
 /** sessions: the team's counted sessions; sessionId null = each athlete's latest result per test.
- *  → { cells: {pid: {k: {value, date, rank, n, prev, prevDate, change: 'up'|'down'|'same'|null}}},
- *      order: [{pid, pos, avgRank, tests, up, down, trend: 'up'|'down'|'mixed'|null}] best first } */
+ *  → { cells: {pid: {k: {value, date, rank, n, prev, prevDate, change: 'up'|'down'|'same'|null, pct}}},
+ *      order: [{pid, pos, avgRank, tests, up, down, progress, trend: 'up'|'down'|'mixed'|null}] best first } */
 export function teamRanking(sessions, results, keys, sessionId = null) {
   const date = Object.fromEntries(sessions.map((s) => [s.id, s.tested_on]));
   const cut = sessionId ? date[sessionId] : null;
@@ -480,9 +481,9 @@ export function teamRanking(sessions, results, keys, sessionId = null) {
     h.sort((a, b) => a.date.localeCompare(b.date));
     const cur = h[h.length - 1]; if (sessionId && cur.sid !== sessionId) continue;
     const prev = h.length > 1 ? h[h.length - 2] : null;
-    let change = null;
-    if (prev) { const diff = (cur.value - prev.value) * (METRICS[k] && METRICS[k].lower ? -1 : 1); change = diff > 0 ? 'up' : diff < 0 ? 'down' : 'same'; }
-    (cells[pid] = cells[pid] || {})[k] = { value: cur.value, date: cur.date, prev: prev ? prev.value : null, prevDate: prev ? prev.date : null, change };
+    let change = null, pct = null;
+    if (prev) { const diff = (cur.value - prev.value) * (METRICS[k] && METRICS[k].lower ? -1 : 1); change = diff > 0 ? 'up' : diff < 0 ? 'down' : 'same'; pct = prev.value ? diff / Math.abs(prev.value) : null; }
+    (cells[pid] = cells[pid] || {})[k] = { value: cur.value, date: cur.date, prev: prev ? prev.value : null, prevDate: prev ? prev.date : null, change, pct };
   }
   for (const k of keys) {
     const lower = METRICS[k] && METRICS[k].lower;
@@ -492,7 +493,8 @@ export function teamRanking(sessions, results, keys, sessionId = null) {
   const order = Object.entries(cells).map(([pid, c]) => {
     const ks = keys.filter((k) => c[k]);
     const up = ks.filter((k) => c[k].change === 'up').length, down = ks.filter((k) => c[k].change === 'down').length;
-    return { pid, tests: ks.length, avgRank: mean(ks.map((k) => c[k].rank)), up, down, trend: up + down === 0 ? null : up > down ? 'up' : down > up ? 'down' : 'mixed' };
+    const pcts = ks.map((k) => c[k].pct).filter((x) => x !== null);
+    return { pid, tests: ks.length, avgRank: mean(ks.map((k) => c[k].rank)), up, down, progress: pcts.length ? mean(pcts) : null, trend: up + down === 0 ? null : up > down ? 'up' : down > up ? 'down' : 'mixed' };
   }).filter((o) => o.tests).sort((a, b) => a.avgRank - b.avgRank);
   order.forEach((o) => { o.pos = 1 + order.filter((x) => x.avgRank < o.avgRank).length; });
   return { cells, order };
