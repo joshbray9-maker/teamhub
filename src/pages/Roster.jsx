@@ -252,7 +252,7 @@ function DupesDialog({ players, merge, reload, close }) {
   };
   const all = async () => { if (await H.confirm(`Merge ${pairs.length} pair${pairs.length === 1 ? '' : 's'}?`, MERGE_NOTE, 'Merge all')) run(pairs); };
   return <Modal title="Duplicate profiles" wide onClose={close} actions={<><button className="btn" onClick={close}>Done</button>{pairs.length > 1 && <button className="btn primary" disabled={busy} onClick={all}>Merge all {pairs.length}</button>}</>}>
-    <p className="muted small" style={{ margin: 0 }}>Profiles that look like the same person: a short and a full first name (Dom / Dominic), or one without a last name. Pick the one to keep for each pair. Different jersey numbers are never suggested; for anything missed, tick two players on the roster and use <b>Merge these 2</b>.</p>
+    <p className="muted small" style={{ margin: 0 }}>Profiles that look like the same person: a short and a full first name (Dom / Dominic), or one without a last name. Pick the one to keep for each pair. Different jersey numbers are only suggested when the full name is exactly the same; for anything missed, tick two players on the roster and use <b>Merge these 2</b>.</p>
     {n > 0 && <div className="hint">{n} merged so far.</div>}
     {!pairs.length ? <div className="empty">{n ? 'No more duplicates found.' : 'No duplicates found on this roster.'}</div>
       : <div className="dp-list">{pairs.map((x) => <div key={x.a.id + x.b.id} className="dp-row card">

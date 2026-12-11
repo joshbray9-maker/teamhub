@@ -30,3 +30,12 @@ test('pickKeep and mergedPlayer: blanks filled from the other profile', () => {
   assert.equal(pickKeep(a, b).id, 'b');
   assert.deepEqual(mergedPlayer(b, a), { id: 'b', name: 'Daniel X', num: '4', position: 'D', year: '2009', active: true });
 });
+
+test('findDupes: the exact same full name is suggested even with different numbers', () => {
+  const pairs = findDupes([
+    { id: 'p1', name: 'Alex Sample', num: '12' }, { id: 'p2', name: 'alex  sample', num: '21' },
+    { id: 'p3', name: 'Chris Sample', num: '3' }, { id: 'p4', name: 'Christopher Sample', num: '30' },
+  ]);
+  assert.equal(pairs.length, 1);
+  assert.deepEqual([pairs[0].a.id, pairs[0].b.id, pairs[0].why], ['p1', 'p2', 'Same name']);
+});

@@ -20,13 +20,15 @@ export function sameName(a, b) {
 
 /** Likely duplicate pairs among one team's players: [{ a, b, why, keep }] (keep = the fuller
  * name, else the one with a jersey number, else the older profile). A player is in at most one
- * pair per run; merge, then look again for the rest. Jersey numbers that differ rule a pair out. */
+ * pair per run; merge, then look again for the rest. Jersey numbers that differ rule a pair out,
+ * except for the exact same full name (Josh, 2026-12-11: doubled U16 profiles where an import gave
+ * one copy a different number). */
 export function findDupes(players) {
   const ps = players.filter((p) => p && p.name), out = [], used = new Set();
   for (let i = 0; i < ps.length; i++) for (let j = i + 1; j < ps.length; j++) {
     const a = ps[i], b = ps[j]; if (used.has(a.id) || used.has(b.id)) continue;
-    if (a.num && b.num && String(a.num) !== String(b.num)) continue;
     const why = sameName(a.name, b.name); if (!why) continue;
+    if (a.num && b.num && String(a.num) !== String(b.num) && why !== 'Same name') continue;
     used.add(a.id); used.add(b.id); out.push({ a, b, why, keep: pickKeep(a, b).id });
   }
   return out;
