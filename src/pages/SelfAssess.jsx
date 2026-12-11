@@ -8,7 +8,7 @@
 // TeamHub sees only their own questionnaire here (MyAssess).
 import { useEffect, useMemo, useState } from 'react';
 import { useHub } from '../lib/hub.jsx';
-import { fmtDate, ourGames, todayISO } from '../lib/util.js';
+import { fmtDate, fmtStamp, ourGames, todayISO } from '../lib/util.js';
 import { QUESTIONS, Q_TYPES, questionsOf, activeQuestions, shownQuestions, newQuestionId, avgOf, openGames, opponentOf } from '../lib/selfAssess.js';
 import { sessionDays, checkinStats, gameStats, fmtAvg, fmtPct } from '../lib/checkin.js';
 import { addDays } from '../lib/sc.js';
@@ -97,12 +97,20 @@ function ByGame({ roster, list, qs }) {
   </>;
 }
 
+/** When the answers were sent, and when last changed if the player edited them later
+ * (self_assessments.submitted_at / updated_at; an edit within 2 minutes isn't shown). */
+export function Stamp({ a }) {
+  if (!a.submitted_at) return <span className="muted">—</span>;
+  const edited = a.updated_at && Date.parse(a.updated_at) - Date.parse(a.submitted_at) > 120000;
+  return <><span className="tnum">{fmtStamp(a.submitted_at)}</span>{edited && <div className="muted small">edited {fmtStamp(a.updated_at)}</div>}</>;
+}
+
 /** Answers as a table, one row each; `first` renders the first column (player or game). */
 export function AnswerTable({ rows, first, head, onDelete, qs }) {
   const QS = shownQuestions(qs, rows);
   return <div className="tbl-wrap"><table className="tbl sa-grid">
-    <thead><tr><th>{head}</th>{QS.map((q) => <th key={q.id} className={q.type === 'scale' ? 'num' : ''}>{q.short}{q.off ? ' (removed)' : ''}</th>)}{onDelete && <th />}</tr></thead>
-    <tbody>{rows.map((a) => <tr key={a.id}><td>{first(a)}</td>{QS.map((q) => <td key={q.id} className={q.type === 'scale' ? 'num tnum' : ''}>{a.answers[q.id] || <span className="muted">—</span>}</td>)}
+    <thead><tr><th>{head}</th><th className="sa-when">Submitted</th>{QS.map((q) => <th key={q.id} className={q.type === 'scale' ? 'num' : ''}>{q.short}{q.off ? ' (removed)' : ''}</th>)}{onDelete && <th />}</tr></thead>
+    <tbody>{rows.map((a) => <tr key={a.id}><td>{first(a)}</td><td className="sa-when small"><Stamp a={a} /></td>{QS.map((q) => <td key={q.id} className={q.type === 'scale' ? 'num tnum' : ''}>{a.answers[q.id] || <span className="muted">—</span>}</td>)}
       {onDelete && <td><button className="icon-btn" aria-label="Delete this self-assessment" onClick={() => onDelete(a)}><Icon n="x" /></button></td>}</tr>)}</tbody>
   </table></div>;
 }

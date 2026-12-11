@@ -64,6 +64,8 @@ export function monthGrid(y, m) {
   return { start: new Date(y, m, 1 - lead), weeks: Math.ceil((lead + new Date(y, m + 1, 0).getDate()) / 7) };
 }
 export function fmtDate(s, long) { if (!s) return ''; const d = fromISO(s); return long ? `${DOW[d.getDay()]}, ${MON[d.getMonth()]} ${d.getDate()}, ${d.getFullYear()}` : `${DOW[d.getDay()]} ${MON[d.getMonth()]} ${d.getDate()}`; }
+/** A saved timestamp (ISO) in the viewer's local time: "Sat Dec 6, 9:42 pm". */
+export function fmtStamp(iso) { if (!iso) return ''; const d = new Date(iso); if (isNaN(d)) return ''; return `${DOW[d.getDay()]} ${MON[d.getMonth()]} ${d.getDate()}, ${fmtTime(`${d.getHours()}:${d.getMinutes()}`)}`; }
 export function fmtTime(t) { if (!t) return ''; const [H, M] = t.split(':').map(Number); const ap = H >= 12 ? 'pm' : 'am'; return `${((H + 11) % 12) + 1}:${pad(M)} ${ap}`; }
 export function ago(ts) { const s = (Date.now() - ts) / 1000; if (s < 60) return 'just now'; if (s < 3600) return Math.floor(s / 60) + ' min ago'; if (s < 86400) return Math.floor(s / 3600) + ' h ago'; const d = Math.floor(s / 86400); return d === 1 ? 'yesterday' : d + ' days ago'; }
 export function daysUntil(s) { return Math.round((fromISO(s) - fromISO(todayISO())) / 86400000); }
