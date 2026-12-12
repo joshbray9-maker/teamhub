@@ -11,6 +11,7 @@ import CoachReport from './pages/CoachReport.jsx';
 import AthleteReports from './pages/AthleteReports.jsx';
 import Ipp from './pages/Ipp.jsx';
 import SelfAssess from './pages/SelfAssess.jsx';
+import TeamCompare from './pages/TeamCompare.jsx';
 import DataCenter from './pages/DataCenter.jsx';
 import Practice from './pages/Practice.jsx';
 import Playbook from './pages/Playbook.jsx';
@@ -42,6 +43,7 @@ function Page() {
   if (!H.hub) return <div className="loading">Loading TeamHub…</div>;
   if (H.viewOrg && H.viewOrg.programs) return <ProgramBuilder />;
   if (H.viewOrg && H.viewOrg.all) return <AllTeamsSC />;
+  if (H.viewOrg && H.viewOrg.compare) return <TeamCompare />;
   if (H.viewOrg) {
     const ts = H.orgTeams(H.viewOrg.id);
     if (ts.length) return <OrgSchedule key={H.viewOrg.id} orgKey={H.viewOrg.id} orgName={H.viewOrg.name} teams={ts} data={H.orgData} openDialog={H.openDialog}

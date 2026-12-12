@@ -499,3 +499,32 @@ export function teamRanking(sessions, results, keys, sessionId = null) {
   order.forEach((o) => { o.pos = 1 + order.filter((x) => x.avgRank < o.avgRank).length; });
   return { cells, order };
 }
+
+/* ---------- Team comparison (Josh only): every team's testing side by side ---------- */
+/** Each team's averages per test, from each athlete's latest counted result (team sessions since
+ *  the team's start date, current roster only), plus the average % change since each athlete's
+ *  previous result (positive = better, as in teamRanking). Averages only: no thresholds.
+ *  teams: [{ id, sessions, results, players, teamFrom }]
+ *  → { [teamId]: { tests: { [k]: { avg, n, progress } }, progress, athletes } } */
+export function teamCompare(teams, keys) {
+  const out = {};
+  for (const t of teams) {
+    const ids = new Set((t.players || []).map((p) => p.id));
+    const { cells, order } = teamRanking(teamSessions(t.sessions || [], t.teamFrom), (t.results || []).filter((r) => ids.has(r.player_id)), keys);
+    const tests = {};
+    for (const k of keys) {
+      const cs = Object.values(cells).map((c) => c[k]).filter(Boolean); if (!cs.length) continue;
+      const pcts = cs.map((c) => c.pct).filter((x) => x !== null);
+      tests[k] = { avg: mean(cs.map((c) => c.value)), n: cs.length, progress: pcts.length ? mean(pcts) : null };
+    }
+    const prog = order.map((o) => o.progress).filter((x) => x !== null);
+    out[t.id] = { tests, progress: prog.length ? mean(prog) : null, athletes: order.length };
+  }
+  return out;
+}
+
+/** Teams ordered best first on one test (lower first for timed tests); teams without it are left out. */
+export function compareOrder(summary, k) {
+  const lower = METRICS[k] && METRICS[k].lower;
+  return Object.entries(summary).filter(([, s]) => s.tests[k]).sort((a, b) => (lower ? a[1].tests[k].avg - b[1].tests[k].avg : b[1].tests[k].avg - a[1].tests[k].avg)).map(([id]) => id);
+}

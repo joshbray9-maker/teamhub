@@ -60,6 +60,8 @@ export function HubProvider({ api, user, children }) {
   // 'programs' = Josh's own program builder, outside any team (also owner-only)
   const viewOrg = orgId === 'all' ? (isOwner ? { id: 'all', name: 'All teams · S&C', all: true, role: 'admin' } : null)
     : orgId === 'programs' ? (isOwner ? { id: 'programs', name: 'Program Builder', programs: true, role: 'admin' } : null)
+    // 'compare' = Josh's S&C testing comparison across every team (also owner-only)
+    : orgId === 'compare' ? (isOwner ? { id: 'compare', name: 'Team comparison', compare: true, role: 'admin' } : null)
     : orgId ? orgs.find((o) => o.id === orgId) || null : null;
 
   // pick a team once loaded
@@ -87,7 +89,7 @@ export function HubProvider({ api, user, children }) {
   }, [api, user]);
 
   const reloadOrg = useCallback(async () => {
-    if (!orgId || orgId === 'programs') return; const ids = orgTeams(orgId).map((t) => t.id);
+    if (!orgId || orgId === 'programs' || orgId === 'compare') return; const ids = orgTeams(orgId).map((t) => t.id);
     setOrgData(await api.loadOrgData(ids));
   }, [api, orgId, orgTeams]);
   useEffect(() => { if (orgId && hub) reloadOrg().catch((e) => toast('Could not load schedule: ' + e.message)); }, [orgId, hub, reloadOrg, toast]);
