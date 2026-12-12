@@ -26,3 +26,14 @@ test('compareOrder: timed tests rank the fastest team first', () => {
   const s = { p: { tests: { fly10: { avg: 1.6 } } }, q: { tests: { fly10: { avg: 1.4 } } } };
   assert.deepEqual(compareOrder(s, 'fly10'), ['q', 'p']);
 });
+
+test('teamCompare / teamRanking: % change since the first test as well as the last', () => {
+  const t = team('z', [['1', 'a', { cmj_jh: 40, fly10: 1.6 }], ['2', 'a', { cmj_jh: 42, fly10: 1.5 }]], ['a']);
+  t.sessions.push({ id: 'z3', tested_on: '2026-12-01' }); t.results.push({ session_id: 'z3', player_id: 'a', values: { cmj_jh: 44, fly10: 1.5 } });
+  const s = teamCompare([t], ['cmj_jh', 'fly10']).z;
+  assert.ok(Math.abs(s.tests.cmj_jh.progress - 2 / 42) < 1e-9);       // since last: 42 → 44
+  assert.ok(Math.abs(s.tests.cmj_jh.progressFirst - 0.1) < 1e-9);     // since first: 40 → 44
+  assert.equal(s.tests.fly10.progress, 0);
+  assert.ok(Math.abs(s.tests.fly10.progressFirst - 0.0625) < 1e-9);   // faster time counts as +
+  assert.ok(Math.abs(s.progressFirst - (0.1 + 0.0625) / 2) < 1e-9);
+});

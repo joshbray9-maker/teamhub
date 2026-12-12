@@ -481,9 +481,12 @@ export function teamRanking(sessions, results, keys, sessionId = null) {
     h.sort((a, b) => a.date.localeCompare(b.date));
     const cur = h[h.length - 1]; if (sessionId && cur.sid !== sessionId) continue;
     const prev = h.length > 1 ? h[h.length - 2] : null;
-    let change = null, pct = null;
-    if (prev) { const diff = (cur.value - prev.value) * (METRICS[k] && METRICS[k].lower ? -1 : 1); change = diff > 0 ? 'up' : diff < 0 ? 'down' : 'same'; pct = prev.value ? diff / Math.abs(prev.value) : null; }
-    (cells[pid] = cells[pid] || {})[k] = { value: cur.value, date: cur.date, prev: prev ? prev.value : null, prevDate: prev ? prev.date : null, change, pct };
+    const first = h.length > 1 ? h[0] : null, sign = METRICS[k] && METRICS[k].lower ? -1 : 1;
+    let change = null, pct = null, pctFirst = null;
+    if (prev) { const diff = (cur.value - prev.value) * sign; change = diff > 0 ? 'up' : diff < 0 ? 'down' : 'same'; pct = prev.value ? diff / Math.abs(prev.value) : null; }
+    if (first && first.value) pctFirst = ((cur.value - first.value) * sign) / Math.abs(first.value);   // since the athlete's first test
+    (cells[pid] = cells[pid] || {})[k] = { value: cur.value, date: cur.date, prev: prev ? prev.value : null, prevDate: prev ? prev.date : null, change, pct,
+      first: first ? first.value : null, firstDate: first ? first.date : null, pctFirst };
   }
   for (const k of keys) {
     const lower = METRICS[k] && METRICS[k].lower;
@@ -493,8 +496,8 @@ export function teamRanking(sessions, results, keys, sessionId = null) {
   const order = Object.entries(cells).map(([pid, c]) => {
     const ks = keys.filter((k) => c[k]);
     const up = ks.filter((k) => c[k].change === 'up').length, down = ks.filter((k) => c[k].change === 'down').length;
-    const pcts = ks.map((k) => c[k].pct).filter((x) => x !== null);
-    return { pid, tests: ks.length, avgRank: mean(ks.map((k) => c[k].rank)), up, down, progress: pcts.length ? mean(pcts) : null, trend: up + down === 0 ? null : up > down ? 'up' : down > up ? 'down' : 'mixed' };
+    const pcts = ks.map((k) => c[k].pct).filter((x) => x !== null), firsts = ks.map((k) => c[k].pctFirst).filter((x) => x !== null);
+    return { pid, tests: ks.length, avgRank: mean(ks.map((k) => c[k].rank)), up, down, progress: pcts.length ? mean(pcts) : null, progressFirst: firsts.length ? mean(firsts) : null, trend: up + down === 0 ? null : up > down ? 'up' : down > up ? 'down' : 'mixed' };
   }).filter((o) => o.tests).sort((a, b) => a.avgRank - b.avgRank);
   order.forEach((o) => { o.pos = 1 + order.filter((x) => x.avgRank < o.avgRank).length; });
   return { cells, order };
@@ -503,7 +506,8 @@ export function teamRanking(sessions, results, keys, sessionId = null) {
 /* ---------- Team comparison (Josh only): every team's testing side by side ---------- */
 /** Each team's averages per test, from each athlete's latest counted result (team sessions since
  *  the team's start date, current roster only), plus the average % change since each athlete's
- *  previous result (positive = better, as in teamRanking). Averages only: no thresholds.
+ *  previous result (progress) and since their first (progressFirst); positive = better, as in
+ *  teamRanking. Averages only: no thresholds.
  *  teams: [{ id, sessions, results, players, teamFrom }]
  *  → { [teamId]: { tests: { [k]: { avg, n, progress } }, progress, athletes } } */
 export function teamCompare(teams, keys) {
@@ -514,11 +518,11 @@ export function teamCompare(teams, keys) {
     const tests = {};
     for (const k of keys) {
       const cs = Object.values(cells).map((c) => c[k]).filter(Boolean); if (!cs.length) continue;
-      const pcts = cs.map((c) => c.pct).filter((x) => x !== null);
-      tests[k] = { avg: mean(cs.map((c) => c.value)), n: cs.length, progress: pcts.length ? mean(pcts) : null };
+      const pcts = cs.map((c) => c.pct).filter((x) => x !== null), firsts = cs.map((c) => c.pctFirst).filter((x) => x !== null);
+      tests[k] = { avg: mean(cs.map((c) => c.value)), n: cs.length, progress: pcts.length ? mean(pcts) : null, progressFirst: firsts.length ? mean(firsts) : null };
     }
-    const prog = order.map((o) => o.progress).filter((x) => x !== null);
-    out[t.id] = { tests, progress: prog.length ? mean(prog) : null, athletes: order.length };
+    const prog = order.map((o) => o.progress).filter((x) => x !== null), progF = order.map((o) => o.progressFirst).filter((x) => x !== null);
+    out[t.id] = { tests, progress: prog.length ? mean(prog) : null, progressFirst: progF.length ? mean(progF) : null, athletes: order.length };
   }
   return out;
 }

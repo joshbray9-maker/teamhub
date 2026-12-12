@@ -34,7 +34,7 @@ export default function TeamOverview({ d }) {
 
   if (!avail.length) return <section className="card"><div className="card-head"><div><h2>Team overview</h2></div></div><p className="muted" style={{ margin: 0 }}>The team overview appears once a team testing session has results.</p></section>;
   return <section className="card to">
-    <div className="card-head"><div><h2>Team overview</h2><span className="muted small">Athletes ranked from best to lowest, with each result, their place on the team and their progress since their last test (<b style={{ color: UP }}>+</b> better, <b style={{ color: DOWN }}>−</b> worse).</span></div></div>
+    <div className="card-head"><div><h2>Team overview</h2><span className="muted small">Athletes ranked from best to lowest, with each result, their place on the team and their % change since their last test and since their first test (<b style={{ color: UP }}>+</b> better, <b style={{ color: DOWN }}>−</b> worse).</span></div></div>
     <div className="to-ctl">
       <label className="small">Testing <select className="select" value={sid} onChange={(e) => setSid(e.target.value)}>
         <option value="">Each athlete's latest</option>
@@ -59,23 +59,28 @@ export default function TeamOverview({ d }) {
 }
 
 const val = (M, k, v) => `${fmt(k, v)}${M[k].unit ? ` ${M[k].unit}` : ''}`;
-const tip = (M, k, x) => `${M[k].long}: ${val(M, k, x.value)} · ${ord(x.rank)} of ${x.n}${x.prev !== null ? ` · last time ${val(M, k, x.prev)} (${fmtDate(x.prevDate)})` : ' · first test'}`;
+const tip = (M, k, x) => `${M[k].long}: ${val(M, k, x.value)} · ${ord(x.rank)} of ${x.n}${x.prev !== null ? ` · last time ${val(M, k, x.prev)} (${fmtDate(x.prevDate)})` : ' · first test'}${x.first !== null && x.firstDate !== x.prevDate ? ` · first test ${val(M, k, x.first)} (${fmtDate(x.firstDate)})` : ''}`;
 
 const pctTxt = (x) => (x === null || x === undefined ? '' : `${x > 0 ? '+' : ''}${(x * 100).toFixed(1)}%`);
 const pctCol = (x) => (x > 0 ? UP : x < 0 ? DOWN : undefined);
 /** The team ranked best to worst overall (average of their ranks): each test's result with its team
- *  rank and % change since the athlete's last result, then their overall progress in %. */
+ *  rank and % change since the athlete's last and first results, then their overall progress in %
+ *  (both). */
+const Pct = ({ x, label }) => (x === null || x === undefined ? null : <div className="small to-pct"><span className="muted">{label}</span> <span style={{ color: pctCol(x) }}>{pctTxt(x)}</span></div>);
 function Board({ rows, keys, M, name }) {
   return <div className="tbl-wrap"><table className="tbl to-tbl">
     <thead><tr><th className="num">Rank</th><th>Athlete</th><th className="num">Overall<br />progress</th>{keys.map((k) => <th key={k} className="num" title={M[k].long}>{M[k].label}{M[k].unit && <><br /><span className="muted">{M[k].unit}</span></>}</th>)}</tr></thead>
     <tbody>{rows.map((r) => <tr key={r.pid}>
       <td className="num"><b>{r.pos}</b></td><td>{name(r.p)}{r.p.position && <span className="muted small"> · {r.p.position}</span>}</td>
-      <td className="num tnum to-prog" style={{ color: pctCol(r.progress) }}>{r.progress === null ? <span className="muted small">First test</span> : <><b>{pctTxt(r.progress)}</b><div className="muted small">{r.up}▲ {r.down}▼</div></>}</td>
+      <td className="num tnum to-prog">{r.progress === null ? <span className="muted small">First test</span> : <>
+        <div className="to-pct"><span className="muted small">last</span> <b style={{ color: pctCol(r.progress) }}>{pctTxt(r.progress)}</b></div>
+        {r.progressFirst !== null && <div className="to-pct"><span className="muted small">first</span> <b style={{ color: pctCol(r.progressFirst) }}>{pctTxt(r.progressFirst)}</b></div>}
+        <div className="muted small">{r.up}▲ {r.down}▼</div></>}</td>
       {keys.map((k) => { const x = r.c[k]; return <td key={k} className="num tnum" title={x ? tip(M, k, x) : 'no result'}>{x ? <>
         <b>{fmt(k, x.value)}</b> <span className="muted small">{ord(x.rank)}</span>
-        {x.pct !== null && <div className="small" style={{ color: pctCol(x.pct) }}>{pctTxt(x.pct)}</div>}</> : <span className="muted">–</span>}</td>; })}
+        <Pct x={x.pct} label="last" /><Pct x={x.pctFirst} label="first" /></> : <span className="muted">–</span>}</td>; })}
     </tr>)}</tbody>
-  </table><p className="muted small">Rank = place on the team for that test (1st = best, fastest for timed tests); % = change since the athlete's last result (+ = better, a faster time counts as +). Overall progress = the average of those % changes. Rows run from best to lowest overall (average of the ranks).</p></div>;
+  </table><p className="muted small">Rank = place on the team for that test (1st = best, fastest for timed tests); last = % change since the athlete's last result, first = since their first test (+ = better, a faster time counts as +; with two tests they're the same). Overall progress = the average of those % changes. Rows run from best to lowest overall (average of the ranks).</p></div>;
 }
 function Two({ pair, keys, M, name }) {
   const best = (k) => { const [x, y] = pair.map((r) => r.c[k]); if (!x || !y || x.rank === y.rank) return null; return x.rank < y.rank ? 0 : 1; };

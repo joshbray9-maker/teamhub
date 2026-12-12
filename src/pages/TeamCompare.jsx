@@ -21,7 +21,7 @@ export default function TeamCompare() {
   const H = useHub();
   const teams = useMemo(() => sheetOrder(H.orgTeams('all')), [H.orgTeams]);
   const [data, setData] = useState(null), [err, setErr] = useState('');
-  const [off, setOff] = useState({}), [k, setK] = useState('');
+  const [off, setOff] = useState({}), [k, setK] = useState(''), [since, setSince] = useState('last');
   useEffect(() => {
     let live = true;
     Promise.all(teams.map(async (t) => { const [x, players] = await Promise.all([H.api.listTests(t.id), H.api.listPlayers(t.id)]); return { id: t.id, ...x, players }; }))
@@ -51,35 +51,43 @@ export default function TeamCompare() {
 
       {!tests.length ? <section className="card"><p className="muted" style={{ margin: 0 }}>No testing results for the chosen teams yet.</p></section> : <>
         <section className="card">
-          <div className="card-head"><div><h2>{METRICS[key].long}</h2><span className="muted small">Team average, best first{METRICS[key].lower ? ' (fastest time first)' : ''} · % = average change since each athlete's previous test</span></div>
+          <div className="card-head"><div><h2>{METRICS[key].long}</h2><span className="muted small">Team average, best first{METRICS[key].lower ? ' (fastest time first)' : ''} · last / first = average % change since each athlete's last test and since their first test</span></div>
             <select className="select" style={{ width: 'auto' }} value={key} onChange={(e) => setK(e.target.value)} aria-label="Test">
               {tests.map((x) => <option key={x} value={x}>{METRICS[x].long}</option>)}</select></div>
           <Bars rows={compareOrder(sub, key).map((id) => ({ t: byId[id], org: org(byId[id]), c: sub[id].tests[key] }))}
-            value={(r) => r.c.avg} label={(r) => `${fmt(key, r.c.avg)}${unit(key)}`} side={(r) => <><span style={{ color: pctCol(r.c.progress) }}>{pctTxt(r.c.progress)}</span> <span className="muted">· {r.c.n} athlete{r.c.n === 1 ? '' : 's'}</span></>} />
+            value={(r) => r.c.avg} label={(r) => `${fmt(key, r.c.avg)}${unit(key)}`} side={(r) => <><span className="muted">last</span> <span style={{ color: pctCol(r.c.progress) }}>{pctTxt(r.c.progress)}</span> <span className="muted">· first</span> <span style={{ color: pctCol(r.c.progressFirst) }}>{pctTxt(r.c.progressFirst)}</span><div className="muted">{r.c.n} athlete{r.c.n === 1 ? '' : 's'}</div></>} />
         </section>
 
         <section className="card">
-          <div className="card-head"><div><h2>Who's improving</h2><span className="muted small">Average % change across every test, since each athlete's previous result (positive = better)</span></div></div>
-          <Diverging rows={shown.filter((t) => sub[t.id].progress !== null).sort((a, b) => sub[b.id].progress - sub[a.id].progress).map((t) => ({ t, org: org(t), p: sub[t.id].progress, n: sub[t.id].athletes }))} />
+          <div className="card-head"><div><h2>Who's improving</h2><span className="muted small">Average % change across every test, since each athlete's {since === 'last' ? 'last' : 'first'} test (positive = better)</span></div>
+            <div className="seg">{[['last', 'Since last test'], ['first', 'Since first test']].map(([v, l]) => <button key={v} className={since === v ? 'on' : ''} onClick={() => setSince(v)}>{l}</button>)}</div></div>
+          <Diverging rows={(() => { const f = since === 'last' ? 'progress' : 'progressFirst'; return shown.filter((t) => sub[t.id][f] !== null).sort((a, b) => sub[b.id][f] - sub[a.id][f]).map((t) => ({ t, org: org(t), p: sub[t.id][f], n: sub[t.id].athletes })); })()} />
         </section>
 
         <section className="card">
-          <div className="card-head"><div><h2>Every test</h2><span className="muted small">Team averages · bold = best team on that test · click a test to chart it</span></div></div>
+          <div className="card-head"><div><h2>Every test</h2><span className="muted small">Team averages · bold = best team on that test · last / first = % change since the last and the first test · click a test to chart it</span></div></div>
           <div className="tbl-wrap"><table className="tbl tc-tbl">
             <thead><tr><th>Team</th><th className="num">Athletes</th><th className="num">Overall<br />progress</th>
               {tests.map((x) => <th key={x} className={`num tc-th ${x === key ? 'on' : ''}`} onClick={() => setK(x)}>{METRICS[x].label}{METRICS[x].unit && <><br /><span className="muted">{METRICS[x].unit}</span></>}</th>)}</tr></thead>
             <tbody>{shown.map((t) => { const s = sub[t.id];
               return <tr key={t.id}><td><b><i className="tdot tc-dot" style={{ background: t.color }} />{t.name}</b><div className="muted small">{org(t)} · {SPORTS[t.sport] || ''}</div></td>
                 <td className="num tnum">{s.athletes}</td>
-                <td className="num tnum"><b style={{ color: pctCol(s.progress) }}>{pctTxt(s.progress)}</b></td>
+                <td className="num tnum"><Two last={s.progress} first={s.progressFirst} bold /></td>
                 {tests.map((x) => { const c = s.tests[x], best = c && compareOrder(sub, x)[0] === t.id;
-                  return <td key={x} className="num tnum">{c ? <>{best ? <b>{fmt(x, c.avg)}</b> : fmt(x, c.avg)}<div className="small" style={{ color: pctCol(c.progress) }}>{c.progress === null ? <span className="muted">n={c.n}</span> : pctTxt(c.progress)}</div></> : <span className="muted">—</span>}</td>; })}
+                  return <td key={x} className="num tnum">{c ? <>{best ? <b>{fmt(x, c.avg)}</b> : fmt(x, c.avg)}{c.progress === null ? <div className="small muted">n={c.n}</div> : <Two last={c.progress} first={c.progressFirst} />}</> : <span className="muted">—</span>}</td>; })}
               </tr>; })}</tbody>
           </table></div>
         </section>
       </>}
     </>}
   </>;
+}
+
+/** % change since the last test and since the first, one per line. */
+function Two({ last, first, bold }) {
+  const one = (l, x) => (x === null || x === undefined ? null : <div className={`small tc-pct`}><span className="muted">{l}</span> {bold ? <b style={{ color: pctCol(x) }}>{pctTxt(x)}</b> : <span style={{ color: pctCol(x) }}>{pctTxt(x)}</span>}</div>);
+  if (last === null && first === null) return <span className="muted">—</span>;
+  return <>{one('last', last)}{one('first', first)}</>;
 }
 
 /** Horizontal bars from zero, one per team. */
