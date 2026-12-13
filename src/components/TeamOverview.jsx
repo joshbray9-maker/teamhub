@@ -2,7 +2,7 @@
 // results with their team rank per test (1 = best), % change since their last result and overall
 // progress in %; compare two athletes or the positions. Ranks only (lib/testing.js teamRanking):
 // no scores, thresholds or flags.
-import { useMemo, useState } from 'react';
+import { Fragment, useMemo, useState } from 'react';
 import { useHub, useMetrics } from '../lib/hub.jsx';
 import { fmtDate } from '../lib/util.js';
 import { teamRanking, teamSessions, metricOrder, testProfile, fmt, BATTERIES } from '../lib/testing.js';
@@ -66,21 +66,22 @@ const pctCol = (x) => (x > 0 ? UP : x < 0 ? DOWN : undefined);
 /** The team ranked best to worst overall (average of their ranks): each test's result with its team
  *  rank and % change since the athlete's last and first results, then their overall progress in %
  *  (both). */
-const Pct = ({ x, label }) => (x === null || x === undefined ? null : <div className="small to-pct"><span className="muted">{label}</span> <span style={{ color: pctCol(x) }}>{pctTxt(x)}</span></div>);
+const Pct = ({ x, bold }) => (x === null || x === undefined ? <span className="muted">–</span> : bold ? <b style={{ color: pctCol(x) }}>{pctTxt(x)}</b> : <span style={{ color: pctCol(x) }}>{pctTxt(x)}</span>);
 function Board({ rows, keys, M, name }) {
   return <div className="tbl-wrap"><table className="tbl to-tbl">
-    <thead><tr><th className="num">Rank</th><th>Athlete</th><th className="num">Overall<br />progress</th>{keys.map((k) => <th key={k} className="num" title={M[k].long}>{M[k].label}{M[k].unit && <><br /><span className="muted">{M[k].unit}</span></>}</th>)}</tr></thead>
+    <thead><tr><th className="num" rowSpan={2}>Rank</th><th rowSpan={2}>Athlete</th><th className="num grp" colSpan={2}>Overall progress</th>{keys.map((k) => <th key={k} className="num grp" colSpan={3} title={M[k].long}>{M[k].label}{M[k].unit && <span className="muted"> ({M[k].unit})</span>}</th>)}</tr>
+      <tr className="sub"><th className="num grp">Since last</th><th className="num">Since first</th>{keys.map((k) => <Fragment key={k}><th className="num grp">Result</th><th className="num">Since last</th><th className="num">Since first</th></Fragment>)}</tr></thead>
     <tbody>{rows.map((r) => <tr key={r.pid}>
       <td className="num"><b>{r.pos}</b></td><td>{name(r.p)}{r.p.position && <span className="muted small"> · {r.p.position}</span>}</td>
-      <td className="num tnum to-prog">{r.progress === null ? <span className="muted small">First test</span> : <>
-        <div className="to-pct"><span className="muted small">last</span> <b style={{ color: pctCol(r.progress) }}>{pctTxt(r.progress)}</b></div>
-        {r.progressFirst !== null && <div className="to-pct"><span className="muted small">first</span> <b style={{ color: pctCol(r.progressFirst) }}>{pctTxt(r.progressFirst)}</b></div>}
-        <div className="muted small">{r.up}▲ {r.down}▼</div></>}</td>
-      {keys.map((k) => { const x = r.c[k]; return <td key={k} className="num tnum" title={x ? tip(M, k, x) : 'no result'}>{x ? <>
-        <b>{fmt(k, x.value)}</b> <span className="muted small">{ord(x.rank)}</span>
-        <Pct x={x.pct} label="last" /><Pct x={x.pctFirst} label="first" /></> : <span className="muted">–</span>}</td>; })}
+      {r.progress === null ? <td className="num grp" colSpan={2}><span className="muted small">First test</span></td> : <>
+        <td className="num tnum grp to-prog"><Pct x={r.progress} bold /><div className="muted small">{r.up}▲ {r.down}▼</div></td>
+        <td className="num tnum to-prog"><Pct x={r.progressFirst} bold /></td></>}
+      {keys.map((k) => { const x = r.c[k]; return x ? <Fragment key={k}>
+        <td className="num tnum grp" title={tip(M, k, x)}><b>{fmt(k, x.value)}</b> <span className="muted small">{ord(x.rank)}</span></td>
+        <td className="num tnum"><Pct x={x.pct} /></td><td className="num tnum"><Pct x={x.pctFirst} /></td></Fragment>
+        : <td key={k} className="num grp muted" colSpan={3} title="no result">–</td>; })}
     </tr>)}</tbody>
-  </table><p className="muted small">Rank = place on the team for that test (1st = best, fastest for timed tests); last = % change since the athlete's last result, first = since their first test (+ = better, a faster time counts as +; with two tests they're the same). Overall progress = the average of those % changes. Rows run from best to lowest overall (average of the ranks).</p></div>;
+  </table><p className="muted small">Rank = place on the team for that test (1st = best, fastest for timed tests); Since last = % change since the athlete's last result, Since first = since their first test (+ = better, a faster time counts as +; with two tests they're the same). Overall progress = the average of those % changes. Rows run from best to lowest overall (average of the ranks).</p></div>;
 }
 function Two({ pair, keys, M, name }) {
   const best = (k) => { const [x, y] = pair.map((r) => r.c[k]); if (!x || !y || x.rank === y.rank) return null; return x.rank < y.rank ? 0 : 1; };

@@ -4,7 +4,7 @@
 // for one test, one for overall progress, and a table of every test. Averages only: different
 // sports and ages run different batteries, so a team only shows on the tests it ran.
 // UI-only gate (H.isOwner, like All teams · S&C); what loads is still limited by RLS.
-import { useEffect, useMemo, useState } from 'react';
+import { Fragment, useEffect, useMemo, useState } from 'react';
 import { useHub } from '../lib/hub.jsx';
 import { SPORTS } from '../lib/util.js';
 import { sheetOrder } from '../lib/master.js';
@@ -51,11 +51,12 @@ export default function TeamCompare() {
 
       {!tests.length ? <section className="card"><p className="muted" style={{ margin: 0 }}>No testing results for the chosen teams yet.</p></section> : <>
         <section className="card">
-          <div className="card-head"><div><h2>{METRICS[key].long}</h2><span className="muted small">Team average, best first{METRICS[key].lower ? ' (fastest time first)' : ''} · last / first = average % change since each athlete's last test and since their first test</span></div>
+          <div className="card-head"><div><h2>{METRICS[key].long}</h2><span className="muted small">Team average, best first{METRICS[key].lower ? ' (fastest time first)' : ''} · average % change since each athlete's last test and since their first test</span></div>
             <select className="select" style={{ width: 'auto' }} value={key} onChange={(e) => setK(e.target.value)} aria-label="Test">
               {tests.map((x) => <option key={x} value={x}>{METRICS[x].long}</option>)}</select></div>
           <Bars rows={compareOrder(sub, key).map((id) => ({ t: byId[id], org: org(byId[id]), c: sub[id].tests[key] }))}
-            value={(r) => r.c.avg} label={(r) => `${fmt(key, r.c.avg)}${unit(key)}`} side={(r) => <><span className="muted">last</span> <span style={{ color: pctCol(r.c.progress) }}>{pctTxt(r.c.progress)}</span> <span className="muted">· first</span> <span style={{ color: pctCol(r.c.progressFirst) }}>{pctTxt(r.c.progressFirst)}</span><div className="muted">{r.c.n} athlete{r.c.n === 1 ? '' : 's'}</div></>} />
+            value={(r) => r.c.avg} label={(r) => `${fmt(key, r.c.avg)}${unit(key)}`} head={<><span>Since last</span><span>Since first</span><span>Athletes</span></>}
+            side={(r) => <><span><P x={r.c.progress} /></span><span><P x={r.c.progressFirst} /></span><span className="muted">{r.c.n}</span></>} />
         </section>
 
         <section className="card">
@@ -65,16 +66,19 @@ export default function TeamCompare() {
         </section>
 
         <section className="card">
-          <div className="card-head"><div><h2>Every test</h2><span className="muted small">Team averages · bold = best team on that test · last / first = % change since the last and the first test · click a test to chart it</span></div></div>
+          <div className="card-head"><div><h2>Every test</h2><span className="muted small">Team averages · bold = best team on that test · % change since the last and the first test · click a test to chart it</span></div></div>
           <div className="tbl-wrap"><table className="tbl tc-tbl">
-            <thead><tr><th>Team</th><th className="num">Athletes</th><th className="num">Overall<br />progress</th>
-              {tests.map((x) => <th key={x} className={`num tc-th ${x === key ? 'on' : ''}`} onClick={() => setK(x)}>{METRICS[x].label}{METRICS[x].unit && <><br /><span className="muted">{METRICS[x].unit}</span></>}</th>)}</tr></thead>
+            <thead><tr><th rowSpan={2}>Team</th><th className="num" rowSpan={2}>Athletes</th><th className="num grp" colSpan={2}>Overall progress</th>
+              {tests.map((x) => <th key={x} colSpan={3} className={`num grp tc-th ${x === key ? 'on' : ''}`} onClick={() => setK(x)}>{METRICS[x].label}{METRICS[x].unit && <span className="muted"> ({METRICS[x].unit})</span>}</th>)}</tr>
+              <tr className="sub"><th className="num grp">Since last</th><th className="num">Since first</th>{tests.map((x) => <Fragment key={x}><th className="num grp">Average</th><th className="num">Since last</th><th className="num">Since first</th></Fragment>)}</tr></thead>
             <tbody>{shown.map((t) => { const s = sub[t.id];
               return <tr key={t.id}><td><b><i className="tdot tc-dot" style={{ background: t.color }} />{t.name}</b><div className="muted small">{org(t)} · {SPORTS[t.sport] || ''}</div></td>
                 <td className="num tnum">{s.athletes}</td>
-                <td className="num tnum"><Two last={s.progress} first={s.progressFirst} bold /></td>
+                <td className="num tnum grp"><P x={s.progress} bold /></td><td className="num tnum"><P x={s.progressFirst} bold /></td>
                 {tests.map((x) => { const c = s.tests[x], best = c && compareOrder(sub, x)[0] === t.id;
-                  return <td key={x} className="num tnum">{c ? <>{best ? <b>{fmt(x, c.avg)}</b> : fmt(x, c.avg)}{c.progress === null ? <div className="small muted">n={c.n}</div> : <Two last={c.progress} first={c.progressFirst} />}</> : <span className="muted">—</span>}</td>; })}
+                  return c ? <Fragment key={x}><td className="num tnum grp">{best ? <b>{fmt(x, c.avg)}</b> : fmt(x, c.avg)}{c.progress === null && <div className="small muted">n={c.n}</div>}</td>
+                    <td className="num tnum"><P x={c.progress} /></td><td className="num tnum"><P x={c.progressFirst} /></td></Fragment>
+                    : <td key={x} colSpan={3} className="num grp muted">—</td>; })}
               </tr>; })}</tbody>
           </table></div>
         </section>
@@ -83,20 +87,19 @@ export default function TeamCompare() {
   </>;
 }
 
-/** % change since the last test and since the first, one per line. */
-function Two({ last, first, bold }) {
-  const one = (l, x) => (x === null || x === undefined ? null : <div className={`small tc-pct`}><span className="muted">{l}</span> {bold ? <b style={{ color: pctCol(x) }}>{pctTxt(x)}</b> : <span style={{ color: pctCol(x) }}>{pctTxt(x)}</span>}</div>);
-  if (last === null && first === null) return <span className="muted">—</span>;
-  return <>{one('last', last)}{one('first', first)}</>;
+/** One % change, coloured; a dash when there is none. */
+function P({ x, bold }) {
+  if (x === null || x === undefined) return <span className="muted">—</span>;
+  return bold ? <b style={{ color: pctCol(x) }}>{pctTxt(x)}</b> : <span style={{ color: pctCol(x) }}>{pctTxt(x)}</span>;
 }
 
 /** Horizontal bars from zero, one per team. */
-function Bars({ rows, value, label, side }) {
+function Bars({ rows, value, label, side, head }) {
   const max = Math.max(...rows.map(value), 0) || 1;
-  return <div className="tc-bars">{rows.map((r, i) => <div key={r.t.id} className="tc-row">
+  return <div className="tc-bars">{head && <div className="tc-row tc-headrow"><div /><div /><div className="tc-side tc-cols small muted">{head}</div></div>}{rows.map((r, i) => <div key={r.t.id} className="tc-row">
     <div className="tc-name"><span className="tc-pos">{i + 1}</span><span><b>{r.t.name}</b><span className="muted small"> {r.org}</span></span></div>
     <div className="tc-track"><div className="tc-bar" style={{ width: `${(value(r) / max) * 82}%`, background: r.t.color }} /><span className="tc-val tnum">{label(r)}</span></div>
-    <div className="tc-side small tnum">{side(r)}</div>
+    <div className="tc-side tc-cols small tnum">{side(r)}</div>
   </div>)}</div>;
 }
 
