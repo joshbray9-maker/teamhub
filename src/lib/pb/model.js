@@ -88,6 +88,19 @@ export const MAX_WEEKS = 8;
 export function addWeek(d) { d.weeks.push('W' + (d.weeks.length + 1)); d.sections.forEach((s) => s.rows.forEach((r) => r.cells.push({ rx: '', load: '' }))); }
 export function removeWeek(d) { d.weeks.pop(); d.sections.forEach((s) => s.rows.forEach((r) => r.cells.pop())); }
 export function move(arr, i, dir) { const j = i + dir; if (j < 0 || j >= arr.length) return false; const t = arr[i]; arr[i] = arr[j]; arr[j] = t; return true; }
+/** Fits a section's week cells to a day with `nw` weeks (blank cells added, extra ones dropped). */
+export function fitSection(sec, nw) { sec.rows.forEach((r) => { while (r.cells.length < nw) r.cells.push({ rx: '', load: '' }); r.cells.length = nw; }); return sec; }
+/** Moves section `from` = { d, s } to a place `to` = { d, s, after } (before or after section s of
+ *  day d; s = null = the end of day d), in the same day or another one. Returns false if nothing moved. */
+export function moveSection(days, from, to) {
+  const src = days[from.d], dst = days[to.d]; if (!src || !dst || !src.sections[from.s]) return false;
+  let at = to.s == null ? dst.sections.length : to.s + (to.after ? 1 : 0);
+  if (src === dst && (at === from.s || at === from.s + 1)) return false;
+  const [sec] = src.sections.splice(from.s, 1);
+  if (src === dst && at > from.s) at--;
+  dst.sections.splice(at, 0, src === dst ? sec : fitSection(sec, dst.weeks.length));
+  return true;
+}
 export function uniqueFolder(T, base) { let n = base, k = 2; while (T.folders.indexOf(n) >= 0) n = base + ' ' + k++; return n; }
 export const countExercises = (days) => days.reduce((n, d) => n + d.sections.reduce((m, s) => m + s.rows.length, 0), 0);
 

@@ -15,7 +15,7 @@ import { sheetOrder } from '../lib/master.js';
 import {
   META_NAME, MAX_WEEKS, PALETTES, paletteOf, clone, setPlan, isBlocked, blankRow, trainingDay, regenDay, addWeek, removeWeek, move, uniqueFolder,
   countExercises, fileName, guessName, fromRows, fingerprint, changes, metaData, newTeam, newProgram, moveProgram, moveToTeam,
-  mergeBackup, toBackup, restText,
+  mergeBackup, toBackup, restText, moveSection,
 } from '../lib/pb/model.js';
 import { parsePages } from '../lib/pb/importer.js';
 import { exportPdf } from '../lib/pb/pdf.js';
@@ -184,6 +184,47 @@ export default function ProgramBuilder() {
       } };
   };
 
+  /* ---------- drag sections (grip on a section bar): anywhere on any page of this program ---------- */
+  const secDrag = useRef(null);
+  useEffect(() => {
+    const clear = () => document.querySelectorAll('.pb-ins-top,.pb-ins-bot').forEach((x) => x.classList.remove('pb-ins-top', 'pb-ins-bot'));
+    const mv = (e) => {
+      const d = secDrag.current; if (!d) return;
+      if (!d.active) {
+        if (Math.abs(e.clientX - d.x) + Math.abs(e.clientY - d.y) < 6) return;
+        d.active = true; d.ghost = document.createElement('div'); d.ghost.className = 'pb-sec-ghost'; d.ghost.textContent = d.title || 'Section'; document.body.appendChild(d.ghost);
+        document.body.classList.add('pb-is-dragging');
+      }
+      e.preventDefault();
+      d.ghost.style.left = e.clientX + 'px'; d.ghost.style.top = e.clientY + 'px';
+      clear(); d.target = null;
+      const el = document.elementFromPoint(e.clientX, e.clientY), tr = el && el.closest('.pb-days tr[data-d]'); if (!tr) return;
+      const dd = +tr.dataset.d, part = tr.dataset.part;
+      if (part === 'head') { tr.classList.add('pb-ins-top'); d.target = { d: dd, s: +tr.dataset.s, after: false }; }
+      else if (part === 'body') { const rows = document.querySelectorAll(`.pb-days tr[data-d="${dd}"][data-s="${tr.dataset.s}"]`); rows[rows.length - 1].classList.add('pb-ins-bot'); d.target = { d: dd, s: +tr.dataset.s, after: true }; }
+      else { const end = document.querySelector(`.pb-days tr[data-d="${dd}"][data-part="end"]`); if (end) end.classList.add('pb-ins-top'); d.target = { d: dd, s: null }; }
+    };
+    const end = (apply) => () => {
+      const d = secDrag.current; secDrag.current = null; if (!d || !d.active) return;
+      clear(); d.ghost.remove(); document.body.classList.remove('pb-is-dragging');
+      if (apply && d.target) d.drop(d.target);
+    };
+    const up = end(true), cancel = end(false), esc = (e) => { if (e.key === 'Escape' && secDrag.current) cancel(); };
+    document.addEventListener('pointermove', mv, { passive: false }); document.addEventListener('pointerup', up);
+    document.addEventListener('pointercancel', cancel); document.addEventListener('keydown', esc);
+    return () => { document.removeEventListener('pointermove', mv); document.removeEventListener('pointerup', up); document.removeEventListener('pointercancel', cancel); document.removeEventListener('keydown', esc); };
+  }, []);
+  /** Moves a section (from = { d, s }) to `to` (see moveSection), as one undo step. */
+  const moveSec = (from, to) => {
+    const snap = JSON.stringify({ s: S.current, sel: { t, p } });
+    if (!moveSection(P.days, from, to)) return;
+    hist.current.push(snap); if (hist.current.length > 40) hist.current.shift(); dirty(); setSv((x) => x + 1);
+  };
+  const secDown = (di, si, title) => (e) => {
+    if (e.button !== 0) return; e.preventDefault();
+    secDrag.current = { x: e.clientX, y: e.clientY, active: false, target: null, title, drop: (tg) => moveSec({ d: di, s: si }, tg) };
+  };
+
   /* ---------- PDF import (button, drop anywhere, paste) ---------- */
   const fileIn = useRef(null), backupIn = useRef(null);
   async function readPdf(file) {
@@ -316,7 +357,7 @@ export default function ProgramBuilder() {
         {P ? <>
           <p className="hint pb-hint">Drag program chips to reorder them or drop them into a folder. Click any text on a sheet to edit it. Set boxes follow the prescription: <b>3x8</b> gives 3 boxes, <b>12,10,8</b> one box per target, <b>—</b> shades the week out. Import PDF converts a program exported from Excel or Sheets; you can also drop or paste the PDF anywhere on this page.</p>
           <div key={'d' + sv + t + '-' + p} className="pb-days" style={sheetVars(PALETTES[paletteOf(T)])}>
-            {P.days.map((d, di) => <Day key={di} d={d} di={di} nd={P.days.length} typed={typed} act={act} pdf={() => pdfDay(d, di)}
+            {P.days.map((d, di) => <Day key={di} d={d} di={di} nd={P.days.length} typed={typed} act={act} pdf={() => pdfDay(d, di)} secDown={secDown} moveSec={moveSec}
               del={async () => { if (await confirmDel('Delete day?', `"${d.title || 'Page ' + (di + 1)}" will be deleted. Undo brings it back.`, 'Delete day')) act(() => { P.days.splice(di, 1); }); }}
               days={P.days} />)}
           </div>
@@ -383,14 +424,16 @@ function In({ v, set, cls = '', ph, clean }) {
     onBlur={clean && ((e) => { const x = clean(e.target.value); if (x !== e.target.value) { e.target.value = x; fitHeight(e.target); set(x); } })}
     onChange={(e) => { const x = e.target.value.replace(/\r?\n/g, ' '); if (x !== e.target.value) e.target.value = x; fitHeight(e.target); set(x); }} />;
 }
-function Day({ d, di, nd, typed, act, pdf, del, days }) {
+function Day({ d, di, nd, typed, act, pdf, del, days, secDown, moveSec }) {
   const nw = d.weeks.length, ed = (fn) => (v) => typed(() => fn(v));
   const ab = (label, title, fn, dis) => <button className="pb-ab" title={title} aria-label={title} disabled={dis} onClick={fn}>{label}</button>;
+  const newSec = () => ({ title: 'New section', rest: '', rows: [blankRow(nw)] });
   return <section className="pb-day">
     <div className="pb-daybar"><span className="pb-dname">Page {di + 1}</span>
       <button className="btn sm" disabled={di === 0} onClick={() => act(() => { move(days, di, -1); })}>Move up</button>
       <button className="btn sm" disabled={di === nd - 1} onClick={() => act(() => { move(days, di, 1); })}>Move down</button><span className="pb-sep" />
-      <button className="btn sm" onClick={() => act(() => { d.sections.push({ title: 'New section', rest: '', rows: [blankRow(nw)] }); })}>+ Section</button>
+      <select className="select pb-sm pb-addsec" value="" aria-label="Add a section" title="Add a section anywhere on this page" onChange={(e) => { const v = e.target.value; if (v !== '') act(() => { d.sections.splice(+v, 0, newSec()); }); }}>
+        <option value="">+ Section…</option><option value="0">At the top</option>{d.sections.map((s, si) => <option key={si} value={si + 1}>After {s.title || 'Section ' + (si + 1)}</option>)}</select>
       <button className="btn sm" onClick={() => act(() => { d.notes.push(''); })}>+ Note line</button>
       <button className="btn sm" disabled={nw >= MAX_WEEKS} onClick={() => act(() => { addWeek(d); })}>+ Week</button>
       <button className="btn sm" disabled={nw <= 1} onClick={() => act(() => { removeWeek(d); })}>− Week</button><span className="pb-sep" />
@@ -404,15 +447,22 @@ function Day({ d, di, nd, typed, act, pdf, del, days }) {
       <tr className="h-row"><td className="exh">Exercise<small>tempo · rest</small></td>
         {d.weeks.map((w, wi) => <td key={wi} className="wk"><In cls="wkl" v={w} ph="Week" set={ed((v) => { d.weeks[wi] = v; })} /><span className="wks">set boxes: load or tick</span></td>)}</tr>
       {d.sections.map((s, si) => [
-        <tr key={'s' + si} className="s-row"><td colSpan={nw + 1}><div className="s-in"><In cls="stl" v={s.title} ph="Section name" set={ed((v) => { s.title = v; })} />
+        <tr key={'s' + si} className="s-row" data-d={di} data-s={si} data-part="head"><td colSpan={nw + 1}><div className="s-in">
+          <span className="pb-grip" title="Drag to move this section (onto any page)" aria-hidden="true" onPointerDown={secDown(di, si, s.title)}>⠿</span>
+          <In cls="stl" v={s.title} ph="Section name" set={ed((v) => { s.title = v; })} />
           <span className="rl">R:</span><In cls="srest" v={s.rest} ph="rest, per exercise" clean={restText} set={ed((v) => { s.rest = restText(v); })} />
           <div className="acts">{ab('+ Exercise', 'Add an exercise at the end of this section', () => act(() => { s.rows.push(blankRow(nw)); }))}
             <select className="pb-ab pb-n" value="" title="Add several exercises at the end of this section" aria-label="Add several exercises"
               onChange={(e) => { const n = +e.target.value; if (n) act(() => { for (let i = 0; i < n; i++) s.rows.push(blankRow(nw)); }); }}>
               <option value="">+ more…</option>{[2, 3, 4, 5, 6, 8, 10].map((n) => <option key={n} value={n}>+ {n} exercises</option>)}</select>
             {ab('↑', 'Move section up', () => act(() => { move(d.sections, si, -1); }), si === 0)}{ab('↓', 'Move section down', () => act(() => { move(d.sections, si, 1); }), si === d.sections.length - 1)}
+            {ab('+ Section', 'Insert a new section below this one', () => act(() => { d.sections.splice(si + 1, 0, newSec()); }))}
+            {ab('⧉', 'Duplicate section', () => act(() => { d.sections.splice(si + 1, 0, clone(s)); }))}
+            {nd > 1 && <select className="pb-ab pb-n" value="" title="Move this section to another page" aria-label="Move section to another page"
+              onChange={(e) => { const v = e.target.value; if (v !== '') moveSec({ d: di, s: si }, { d: +v, s: null }); }}>
+              <option value="">Move to…</option>{days.map((x, k) => k !== di && <option key={k} value={k}>Page {k + 1}{x.title ? ' · ' + x.title : ''}</option>)}</select>}
             {ab('✕', 'Delete section', () => act(() => { d.sections.splice(si, 1); }))}</div></div></td></tr>,
-        ...s.rows.map((r, ri) => <tr key={si + '-' + ri} className={`e-row ${ri % 2 ? 'alt' : ''}`}>
+        ...s.rows.map((r, ri) => <tr key={si + '-' + ri} className={`e-row ${ri % 2 ? 'alt' : ''}`} data-d={di} data-s={si} data-part="body">
           <td className="nmc"><div className="nm"><In cls="nmi" v={r.name} ph="Exercise name" set={ed((v) => { r.name = v; })} />
             <div className="meta"><In v={r.tempo} ph="tempo" set={ed((v) => { r.tempo = v; })} /><span>·</span><span className="rk">R:</span><In v={r.rest} ph="rest" clean={restText} set={ed((v) => { r.rest = restText(v); })} /></div></div>
             <div className="acts ra">{ab('↑', 'Move up', () => act(() => { move(s.rows, ri, -1); }), ri === 0)}{ab('↓', 'Move down', () => act(() => { move(s.rows, ri, 1); }), ri === s.rows.length - 1)}
@@ -421,9 +471,9 @@ function Day({ d, di, nd, typed, act, pdf, del, days }) {
           {d.weeks.map((_, w) => <td key={w} className="wk"><Week c={r.cells[w] || (r.cells[w] = { rx: '', load: '' })} wide={nw <= 4} typed={typed} /></td>)}
         </tr>),
       ])}
-      {d.notes.map((n, ni) => <tr key={'n' + ni} className="n-row"><td colSpan={nw + 1}><div className="n-in"><In v={n} ph="LABEL: details (e.g. WALL STRETCH: Pigeon x90sec/side)" set={ed((v) => { d.notes[ni] = v; })} />
+      {d.notes.map((n, ni) => <tr key={'n' + ni} className="n-row" data-d={di} data-part="end"><td colSpan={nw + 1}><div className="n-in"><In v={n} ph="LABEL: details (e.g. WALL STRETCH: Pigeon x90sec/side)" set={ed((v) => { d.notes[ni] = v; })} />
         <div className="acts">{ab('✕', 'Delete note line', () => act(() => { d.notes.splice(ni, 1); }))}</div></div></td></tr>)}
-      <tr className="l-row first"><td className="ll">SESSION LOG</td>{d.weeks.map((_, k) => <td key={k} className="lc wk">Date ________ &nbsp;RPE ___/10</td>)}</tr>
+      <tr className="l-row first" data-d={di} data-part="end"><td className="ll">SESSION LOG</td>{d.weeks.map((_, k) => <td key={k} className="lc wk">Date ________ &nbsp;RPE ___/10</td>)}</tr>
       <tr className="l-row notes"><td className="ll">NOTES / HOW I FELT</td>{d.weeks.map((_, k) => <td key={k} className="wk" />)}</tr>
     </tbody></table></div>
   </section>;

@@ -210,3 +210,18 @@ test('rest is shown as "R: …", never twice', () => {
   assert.equal(restText('r: 2 min'), '2 min');
   assert.equal(restText('Rest 2 min'), 'Rest 2 min');
 });
+
+test('sections move freely: within a day, to another day (weeks fitted), and no-op moves report false', async () => {
+  const { moveSection, blankRow } = await import('../src/lib/pb/model.js');
+  const sec = (t, nw) => ({ title: t, rest: '', rows: [blankRow(nw)] });
+  const days = [{ weeks: ['W1', 'W2', 'W3'], sections: [sec('A', 3), sec('B', 3), sec('C', 3)] }, { weeks: ['W1', 'W2'], sections: [sec('X', 2)] }];
+  const names = (d) => days[d].sections.map((s) => s.title).join('');
+  assert.equal(moveSection(days, { d: 0, s: 0 }, { d: 0, s: 2, after: true }), true); assert.equal(names(0), 'BCA');
+  assert.equal(moveSection(days, { d: 0, s: 2 }, { d: 0, s: 0, after: false }), true); assert.equal(names(0), 'ABC');
+  assert.equal(moveSection(days, { d: 0, s: 1 }, { d: 0, s: 1, after: true }), false);
+  assert.equal(moveSection(days, { d: 0, s: 1 }, { d: 0, s: 0, after: true }), false);
+  assert.equal(moveSection(days, { d: 0, s: 1 }, { d: 1, s: 0, after: false }), true);
+  assert.equal(names(0), 'AC'); assert.equal(names(1), 'BX'); assert.equal(days[1].sections[0].rows[0].cells.length, 2);
+  assert.equal(moveSection(days, { d: 1, s: 1 }, { d: 0, s: null }), true);
+  assert.equal(names(0), 'ACX'); assert.equal(days[0].sections[2].rows[0].cells.length, 3);
+});
