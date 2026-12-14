@@ -187,26 +187,46 @@ export default function ProgramBuilder() {
   /* ---------- drag sections (grip on a section bar): anywhere on any page of this program ---------- */
   const secDrag = useRef(null);
   useEffect(() => {
-    const clear = () => document.querySelectorAll('.pb-ins-top,.pb-ins-bot').forEach((x) => x.classList.remove('pb-ins-top', 'pb-ins-bot'));
+    // Every place a section can land: before each section of each page, and the end of each page.
+    // The drop snaps to the one nearest the pointer (by height), so it always lands somewhere.
+    const gaps = () => {
+      const out = [];
+      document.querySelectorAll('.pb-days table.pb-sheet').forEach((tb) => {
+        const rows = [...tb.querySelectorAll('tr[data-d]')]; if (!rows.length) return;
+        const dd = +rows[0].dataset.d, tr = tb.getBoundingClientRect();
+        const heads = rows.filter((r) => r.dataset.part === 'head');
+        heads.forEach((h) => out.push({ y: h.getBoundingClientRect().top, left: tr.left, width: tr.width, t: { d: dd, s: +h.dataset.s, after: false } }));
+        const body = rows.filter((r) => r.dataset.part !== 'end'), last = body[body.length - 1] || tb.querySelector('tr.h-row');
+        if (last) out.push({ y: last.getBoundingClientRect().bottom, left: tr.left, width: tr.width, t: { d: dd, s: null } });
+      });
+      return out;
+    };
+    const place = (d) => {
+      const g = gaps(); if (!g.length) { d.target = null; d.line.style.display = 'none'; return; }
+      let best = g[0]; g.forEach((x) => { if (Math.abs(x.y - d.cy) < Math.abs(best.y - d.cy)) best = x; });
+      d.target = best.t; Object.assign(d.line.style, { display: 'block', top: best.y - 2 + 'px', left: best.left + 'px', width: best.width + 'px' });
+    };
+    const tick = () => {   // scrolls the page while the pointer is near the top or bottom edge
+      const d = secDrag.current; if (!d || !d.active) return;
+      const edge = 70, v = d.cy < edge ? -Math.ceil((edge - d.cy) / 4) : d.cy > innerHeight - edge ? Math.ceil((d.cy - innerHeight + edge) / 4) : 0;
+      if (v) { window.scrollBy(0, v); place(d); }
+      d.raf = requestAnimationFrame(tick);
+    };
     const mv = (e) => {
       const d = secDrag.current; if (!d) return;
       if (!d.active) {
         if (Math.abs(e.clientX - d.x) + Math.abs(e.clientY - d.y) < 6) return;
         d.active = true; d.ghost = document.createElement('div'); d.ghost.className = 'pb-sec-ghost'; d.ghost.textContent = d.title || 'Section'; document.body.appendChild(d.ghost);
-        document.body.classList.add('pb-is-dragging');
+        d.line = document.createElement('div'); d.line.className = 'pb-drop-line'; document.body.appendChild(d.line);
+        document.body.classList.add('pb-is-dragging'); d.raf = requestAnimationFrame(tick);
       }
       e.preventDefault();
-      d.ghost.style.left = e.clientX + 'px'; d.ghost.style.top = e.clientY + 'px';
-      clear(); d.target = null;
-      const el = document.elementFromPoint(e.clientX, e.clientY), tr = el && el.closest('.pb-days tr[data-d]'); if (!tr) return;
-      const dd = +tr.dataset.d, part = tr.dataset.part;
-      if (part === 'head') { tr.classList.add('pb-ins-top'); d.target = { d: dd, s: +tr.dataset.s, after: false }; }
-      else if (part === 'body') { const rows = document.querySelectorAll(`.pb-days tr[data-d="${dd}"][data-s="${tr.dataset.s}"]`); rows[rows.length - 1].classList.add('pb-ins-bot'); d.target = { d: dd, s: +tr.dataset.s, after: true }; }
-      else { const end = document.querySelector(`.pb-days tr[data-d="${dd}"][data-part="end"]`); if (end) end.classList.add('pb-ins-top'); d.target = { d: dd, s: null }; }
+      d.cy = e.clientY; d.ghost.style.left = e.clientX + 'px'; d.ghost.style.top = e.clientY + 'px';
+      place(d);
     };
     const end = (apply) => () => {
       const d = secDrag.current; secDrag.current = null; if (!d || !d.active) return;
-      clear(); d.ghost.remove(); document.body.classList.remove('pb-is-dragging');
+      cancelAnimationFrame(d.raf); d.ghost.remove(); d.line.remove(); document.body.classList.remove('pb-is-dragging');
       if (apply && d.target) d.drop(d.target);
     };
     const up = end(true), cancel = end(false), esc = (e) => { if (e.key === 'Escape' && secDrag.current) cancel(); };
@@ -222,6 +242,7 @@ export default function ProgramBuilder() {
   };
   const secDown = (di, si, title) => (e) => {
     if (e.button !== 0) return; e.preventDefault();
+    if (e.currentTarget.releasePointerCapture) try { e.currentTarget.releasePointerCapture(e.pointerId); } catch { /* not captured */ }
     secDrag.current = { x: e.clientX, y: e.clientY, active: false, target: null, title, drop: (tg) => moveSec({ d: di, s: si }, tg) };
   };
 
