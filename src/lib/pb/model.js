@@ -21,14 +21,19 @@ export const META_NAME = '__program_builder__';
    BCS purple is the prototype's printout; Universel green uses the Universel logo's green
    (#229244) and black (#231F20). title = title bar, bar = section bars, line = thick week
    dividers + outer border, tag = the top-right tag box. Each team tab keeps its own choice;
-   a team without one starts on Universel green if its name says Universel, else BCS purple. */
+   a team without one starts on Universel green if its name says Universel, Fifth Quarter
+   turquoise if it says Fifth Quarter, else BCS purple. */
 export const PALETTES = {
   bcs: { label: 'BCS purple', title: '#2E1250', bar: '#2E1250', line: '#2E1250', lav: '#BFAED9', sec: '#E4DCF0', alt: '#F6F2FB', grid: '#9A88B8',
     box: '#7D6A9E', gray: '#6B5A8A', setn: '#A898C4', hdrsub: '#4B3B6B', block: '#3A2E4A', tag: '#FFE500', tagFg: '#000000', tagSub: '#2E1250' },
   universel: { label: 'Universel green', title: '#231F20', bar: '#229244', line: '#231F20', lav: '#BFE0C8', sec: '#DFF1E5', alt: '#F3FAF5', grid: '#8DBB9A',
     box: '#4C8A5E', gray: '#4F6B58', setn: '#9CC4A8', hdrsub: '#2E5A3B', block: '#2F3A32', tag: '#229244', tagFg: '#FFFFFF', tagSub: '#FFFFFF' },
 };
-export const paletteOf = (T) => (T && PALETTES[T.palette] ? T.palette : T && /universel/i.test(T.name || '') ? 'universel' : 'bcs');
+// Fifth Quarter Football (Josh, 2026-12-14): turquoise from the Fifth Quarter "5" logo (#00898E),
+// a darker teal for the title bar so white text stays readable.
+PALETTES.fifth = { label: 'Fifth Quarter turquoise', title: '#0B5E61', bar: '#00898E', line: '#0B5E61', lav: '#B3DEDF', sec: '#DCF1F1', alt: '#F2FAFA', grid: '#86BDBF',
+  box: '#3F8C8F', gray: '#4C6E70', setn: '#98C8CA', hdrsub: '#2A5C5E', block: '#2C3D3E', tag: '#00898E', tagFg: '#FFFFFF', tagSub: '#FFFFFF' };
+export const paletteOf = (T) => (T && PALETTES[T.palette] ? T.palette : T && /universel/i.test(T.name || '') ? 'universel' : T && /fifth\s*quarter/i.test(T.name || '') ? 'fifth' : 'bcs');
 const key = () => 'k' + Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
 export const clone = (o) => JSON.parse(JSON.stringify(o));
 

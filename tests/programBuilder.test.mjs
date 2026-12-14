@@ -188,6 +188,8 @@ test('palettes: BCS purple by default, Universel green for Universel teams, save
   const { PALETTES, paletteOf } = await import('../src/lib/pb/model.js');
   assert.equal(paletteOf(newTeam('BCS Hockey 26-27')), 'bcs');
   assert.equal(paletteOf(newTeam('Universel Hockey')), 'universel');
+  assert.equal(paletteOf(newTeam('Fifth Quarter Football')), 'fifth');
+  assert.equal(PALETTES.fifth.bar, '#00898E');
   const T = newTeam('BCS Basketball'); T.palette = 'universel'; assert.equal(paletteOf(T), 'universel');
   T.palette = 'nope'; assert.equal(paletteOf(T), 'bcs');
   assert.equal(PALETTES.universel.bar, '#229244');
