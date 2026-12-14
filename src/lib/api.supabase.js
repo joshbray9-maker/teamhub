@@ -371,7 +371,12 @@ export const api = {
   /* ---------- teams / orgs / members ---------- */
   async saveTeam(t) {
     const row = teamOut(t);
-    return teamIn(ok(t.id ? await supabase.from('teams').update(row).eq('id', t.id).select().single() : await supabase.from('teams').insert(row).select().single()));
+    if (t.id) return teamIn(ok(await supabase.from('teams').update(row).eq('id', t.id).select().single()));
+    // a new team: insert, then read it back. insert().select() fails RLS here because the read
+    // policy (can_read_team) can't see the row inside the same statement that creates it.
+    const id = crypto.randomUUID();
+    ok(await supabase.from('teams').insert({ ...row, id }));
+    return teamIn(ok(await supabase.from('teams').select().eq('id', id).single()));
   },
   async deleteTeam(id) { ok(await supabase.from('teams').delete().eq('id', id)); },
   async uploadLogo(teamId, blob) {

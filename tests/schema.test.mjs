@@ -677,8 +677,11 @@ test('shared programs: Josh switches a program on for a team; its athletes read 
 test('running program: the coach writes sessions, only the client logs them, nobody else sees them', async () => {
   const db = await setup();
   const bcs = (await db.query(`select id from organizations where slug='bcs'`)).rows[0].id;
-  await as(db, U.josh, `insert into teams (org_id, name, sport, client_program) values ($1, 'Client RC01', 'client', 'running')`, [bcs]);
-  const team = (await db.query(`select id from teams where name = 'Client RC01'`)).rows[0].id;
+  // how the app creates a team: insert with its own id, then read it back (insert ... returning fails RLS)
+  const team = '00000000-0000-0000-0000-0000000000c1';
+  await assert.rejects(as(db, U.josh, `insert into teams (org_id, name) values ($1, 'X') returning id`, [bcs]), /row-level security/);
+  await as(db, U.josh, `insert into teams (id, org_id, name, sport, client_program) values ($1, $2, 'Client RC01', 'client', 'running')`, [team, bcs]);
+  assert.equal((await as(db, U.josh, 'select client_program from teams where id = $1', [team]))[0].client_program, 'running');
   const [team2] = (await db.query(`select id from teams where org_id=$1 and id <> $2 order by sort_order`, [bcs, team])).rows.map((r) => r.id);
   await assert.rejects(as(db, U.josh, `update teams set client_program = 'swim' where id = $1`, [team]));
   const pid = (await db.query(`insert into players (team_id, name) values ($1, 'Client RC01') returning id`, [team])).rows[0].id;
