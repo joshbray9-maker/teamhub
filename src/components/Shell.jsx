@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { sheetOrder } from '../lib/master.js';
 import { useHub } from '../lib/hub.jsx';
-import { MENUS, SPORTS, LEVELS, ORG_PAL, getMode, setMode } from '../lib/util.js';
+import { MENUS, ORG_PAL, getMode, setMode, teamMeta } from '../lib/util.js';
 import Icon from './Icon.jsx';
 import Logo from './Logo.jsx';
 import TeamForm from './TeamForm.jsx';
@@ -66,15 +66,17 @@ function Side({ onNavigate }) {
       <button className="ts-btn" onClick={() => setOpen(!open)} aria-haspopup="true" aria-expanded={open}>
         <Logo t={o ? { name: o.name, logo: o.logo_url } : t} />
         <span className="ts-txt"><span className="ts-name">{o ? o.name : t ? t.name : 'TeamHub'}</span>
-          <span className="ts-meta">{o && (o.programs || o.compare) ? 'Only you' : o ? `Master schedule · ${ots.length} team${ots.length === 1 ? '' : 's'}` : t ? `${SPORTS[t.sport] || ''} · ${LEVELS[t.level] || ''}` : 'No team yet'}</span></span>
+          <span className="ts-meta">{o && (o.programs || o.compare || o.clients) ? 'Only you' : o ? `Master schedule · ${ots.length} team${ots.length === 1 ? '' : 's'}` : t ? teamMeta(t) : 'No team yet'}</span></span>
         <Icon n="down" />
       </button>
       {open && <div className="pop" role="menu">
         {H.teamList.map((x) => <button key={x.id} className="pop-item" role="menuitem" onClick={pick(() => H.selectTeam(x.id))}>
-          <Logo t={x} /><span className="ts-txt">{x.name}<span className="ts-meta">{SPORTS[x.sport] || ''} · {LEVELS[x.level] || ''}</span></span>{x.id === H.teamId && !o && <Icon n="check" />}</button>)}
+          <Logo t={x} /><span className="ts-txt">{x.name}<span className="ts-meta">{teamMeta(x)}</span></span>{x.id === H.teamId && !o && <Icon n="check" />}</button>)}
         {H.isOwner && <><div className="pop-sep" />
           <button className="pop-item" role="menuitem" onClick={pick(() => H.openOrg('programs'))}>
             <span className="logo"><Icon n="clipboard" /></span><span className="ts-txt">Program Builder<span className="ts-meta">Only you · training programs</span></span>{o && o.programs && <Icon n="check" />}</button>
+          <button className="pop-item" role="menuitem" onClick={pick(() => H.openOrg('clients'))}>
+            <span className="logo"><Icon n="user" /></span><span className="ts-txt">Clients<span className="ts-meta">Only you · {H.teams.filter((x) => x.clientProgram).length} private clients</span></span>{o && o.clients && <Icon n="check" />}</button>
           <button className="pop-item" role="menuitem" onClick={pick(() => H.openOrg('compare'))}>
             <span className="logo"><Icon n="chart" /></span><span className="ts-txt">Team comparison<span className="ts-meta">Only you · S&C testing across {H.teams.length} teams</span></span>{o && o.compare && <Icon n="check" />}</button></>}
         {orgsWithTeams.length > 0 && <><div className="pop-sep" /><div className="pop-label">Master schedules</div>
@@ -95,6 +97,10 @@ function Side({ onNavigate }) {
       <div className="side-label">Program Builder</div>
       <ul className="menu"><li className="on"><a href="#" onClick={(e) => e.preventDefault()}><Icon n="clipboard" /><span>Program Builder</span></a></li></ul>
       <p className="muted small" style={{ margin: '4px 12px' }}>Only you see your programs. Switch back to a team from the menu above.</p>
+    </> : o && o.clients ? <>
+      <div className="side-label">Clients</div>
+      <ul className="menu">{H.teamList.filter((x) => x.clientProgram).map((x) => <li key={x.id}><a href="#" onClick={(e) => { e.preventDefault(); H.selectTeam(x.id); H.go(x.clientProgram === 'running' ? 'running' : 'program'); onNavigate(); }}><Icon n={x.clientProgram === 'running' ? 'cal' : 'dumbbell'} /><span>{x.name}</span></a></li>)}</ul>
+      <p className="muted small" style={{ margin: '4px 12px' }}>Each client is a team of their own: only they and you see it.</p>
     </> : o && o.compare ? <>
       <div className="side-label">Team comparison</div>
       <ul className="menu"><li className="on"><a href="#" onClick={(e) => e.preventDefault()}><Icon n="chart" /><span>Team comparison</span></a></li></ul>

@@ -25,6 +25,9 @@ import MasterWeek from './pages/MasterWeek.jsx';
 import AllTeamsSC from './pages/AllTeamsSC.jsx';
 import PlayerInfo from './pages/PlayerInfo.jsx';
 import ProgramBuilder from './pages/ProgramBuilder.jsx';
+import Clients from './pages/Clients.jsx';
+import RunProgram from './pages/RunProgram.jsx';
+import ClientProgram from './pages/ClientProgram.jsx';
 import PageHead from './components/PageHead.jsx';
 import TeamForm from './components/TeamForm.jsx';
 import Icon from './components/Icon.jsx';
@@ -42,6 +45,7 @@ function Page() {
   const H = useHub();
   if (!H.hub) return <div className="loading">Loading TeamHub…</div>;
   if (H.viewOrg && H.viewOrg.programs) return <ProgramBuilder />;
+  if (H.viewOrg && H.viewOrg.clients) return <Clients />;
   if (H.viewOrg && H.viewOrg.all) return <AllTeamsSC />;
   if (H.viewOrg && H.viewOrg.compare) return <TeamCompare />;
   if (H.viewOrg) {
@@ -64,6 +68,8 @@ function Page() {
   if (H.tdata._loading) return <div className="loading">Loading {t.name}…</div>;
   if (H.page === 'home') return <Home key={t.id} />;
   if (H.page === 'sc') return <SC key={t.id} />;
+  if (H.page === 'running' && t.clientProgram === 'running') return <RunProgram key={t.id} />;
+  if (H.page === 'program' && t.clientProgram === 'strength') return <ClientProgram key={t.id} />;
   if (H.page === 'playerinfo' && t.sport === 'basketball') return <PlayerInfo key={t.id} />;
   if (H.page === 'master') return <MasterWeek key={t.org_id} />;
   if (H.page === 'chat') return <Chat key={t.id} />;

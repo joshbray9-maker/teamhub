@@ -673,3 +673,33 @@ test('shared programs: Josh switches a program on for a team; its athletes read 
   await as(db, U.josh, 'delete from programs where id = $1', [prog]);
   assert.equal((await db.query('select count(*)::int c from program_shares')).rows[0].c, 0);
 });
+
+test('running program: the coach writes sessions, only the client logs them, nobody else sees them', async () => {
+  const db = await setup();
+  const bcs = (await db.query(`select id from organizations where slug='bcs'`)).rows[0].id;
+  await as(db, U.josh, `insert into teams (org_id, name, sport, client_program) values ($1, 'Client RC01', 'client', 'running')`, [bcs]);
+  const team = (await db.query(`select id from teams where name = 'Client RC01'`)).rows[0].id;
+  const [team2] = (await db.query(`select id from teams where org_id=$1 and id <> $2 order by sort_order`, [bcs, team])).rows.map((r) => r.id);
+  await assert.rejects(as(db, U.josh, `update teams set client_program = 'swim' where id = $1`, [team]));
+  const pid = (await db.query(`insert into players (team_id, name) values ($1, 'Client RC01') returning id`, [team])).rows[0].id;
+  const [{ token }] = await as(db, U.josh, `insert into invites (org_id, role, player_id) values ($1, 'athlete', $2) returning token`, [bcs, pid]);
+  await db.exec(`insert into auth.users values ('${U.other}', 'rc01@x.test'), ('${U.viewer}', 'outsider@x.test')`);
+  await as(db, U.other, 'select accept_invite($1)', [token]);
+  const [{ id: run }] = await as(db, U.josh, `insert into run_sessions (team_id, day, title, plan, planned_km) values ($1, '2026-12-15', 'Tempo', '4 x 1 km', 8) returning id`, [team]);
+  // the client reads it but can't write sessions directly
+  assert.equal((await as(db, U.other, 'select count(*)::int c from run_sessions'))[0].c, 1);
+  await assert.rejects(as(db, U.other, `insert into run_sessions (team_id, day) values ($1, '2026-12-16')`, [team]));
+  assert.equal((await as(db, U.other, `update run_sessions set planned_km = 20 where id = $1 returning id`, [run])).length, 0);
+  // they log it through log_run
+  await as(db, U.other, 'select log_run($1, true, 7, $2, $3, 8.2, $4)', [run, '40:10', '4:54', 'felt good']);
+  const [r] = (await db.query('select * from run_sessions where id = $1', [run])).rows;
+  assert.equal(r.completed, true); assert.equal(r.rpe, 7); assert.equal(+r.distance_km, 8.2); assert.equal(+r.planned_km, 8); assert.equal(r.time_total, '40:10');
+  await assert.rejects(as(db, U.other, 'select log_run($1, true, 11, null, null, null, null)', [run])); // effort is 1-10
+  // the client can't see another team; an outsider sees nothing and can't log
+  assert.equal((await as(db, U.other, 'select count(*)::int c from teams where id = $1', [team2]))[0].c, 0);
+  assert.equal((await as(db, U.viewer, 'select count(*)::int c from run_sessions'))[0].c, 0);
+  await assert.rejects(as(db, U.viewer, 'select log_run($1, false, 1, null, null, null, null)', [run]), /Not your session/);
+  // deleting the client removes their sessions
+  await as(db, U.josh, 'delete from teams where id = $1', [team]);
+  assert.equal((await db.query('select count(*)::int c from run_sessions')).rows[0].c, 0);
+});

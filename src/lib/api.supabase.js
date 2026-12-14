@@ -5,8 +5,11 @@ import { supabase } from './supabaseClient.js';
 const ok = ({ data, error }) => { if (error) throw error; return data; };
 
 /* ---------- row <-> app shapes ---------- */
-const teamIn = (t) => ({ id: t.id, org_id: t.org_id, name: t.name, school: t.school, sport: t.sport, level: t.level, color: t.color, logo: t.logo_url, leagueName: t.league_name, leagueUrl: t.league_url, syncUrl: t.sync_url, syncEnabled: t.sync_enabled, sort_order: t.sort_order, created_at: t.created_at });
-const teamOut = (t) => ({ org_id: t.org_id, name: t.name, school: t.school || '', sport: t.sport, level: t.level, color: t.color, logo_url: t.logo || null, league_name: t.leagueName || '', league_url: t.leagueUrl || '', sync_url: t.syncUrl || '', sync_enabled: t.syncEnabled !== false, sort_order: t.sort_order ?? 0 });
+const teamIn = (t) => ({ id: t.id, org_id: t.org_id, name: t.name, school: t.school, sport: t.sport, level: t.level, color: t.color, logo: t.logo_url, leagueName: t.league_name, leagueUrl: t.league_url, syncUrl: t.sync_url, syncEnabled: t.sync_enabled, sort_order: t.sort_order, created_at: t.created_at, clientProgram: t.client_program || '' });
+const num = (v) => (v === null || v === undefined || v === '' ? null : +v);
+const runIn = (r) => ({ ...r, planned_km: num(r.planned_km), distance_km: num(r.distance_km) });
+const runOut = (r) => ({ id: r.id, day: r.day, sort: r.sort || 0, title: r.title || '', plan: r.plan || '', planned_km: num(r.planned_km), completed: r.completed ?? null, rpe: r.rpe || null, time_total: r.time_total || '', avg_pace: r.avg_pace || '', distance_km: num(r.distance_km), notes: r.notes || '' });
+const teamOut = (t) => ({ org_id: t.org_id, name: t.name, school: t.school || '', sport: t.sport, level: t.level, color: t.color, logo_url: t.logo || null, league_name: t.leagueName || '', league_url: t.leagueUrl || '', sync_url: t.syncUrl || '', sync_enabled: t.syncEnabled !== false, sort_order: t.sort_order ?? 0, client_program: t.clientProgram || '' });
 const gameIn = (g) => ({ id: g.id, date: g.date, time: g.time, home: g.home, away: g.away, hs: g.home_score, as: g.away_score, venue: g.venue, round: g.round, source: g.source, ext_id: g.ext_id, sync_flag: g.sync_flag, sync_changes: g.sync_changes });
 const gameOut = (teamId, g) => ({ team_id: teamId, date: g.date, time: g.time || '', home: g.home, away: g.away, home_score: g.hs ?? null, away_score: g.as ?? null, venue: g.venue || '', round: g.round || '', source: g.source || 'manual', ext_id: g.ext_id || null });
 const eventOut = (teamId, e) => ({ team_id: teamId, date: e.date, time: e.time || '', title: e.title, kind: e.kind === 'practice' ? 'practice' : 'event', location: e.location || '', ext_id: e.ext_id || null,
@@ -200,6 +203,14 @@ export const api = {
   },
   /** The programs shared with a team, for anyone on it (team_programs checks membership). */
   async teamPrograms(teamId) { return ok(await supabase.rpc('team_programs', { p_team: teamId })) || []; },
+
+  /* ---------- running programs (clients) ---------- */
+  async listRuns(teamId) { return ok(await supabase.from('run_sessions').select('*').eq('team_id', teamId).order('day').order('sort')).map(runIn); },
+  /** Coach: insert or update sessions (the whole row). */
+  async saveRuns(teamId, list) { return (await saveRows('run_sessions', list.map((r) => ({ ...runOut(r), team_id: teamId })))).map(runIn); },
+  async deleteRuns(ids) { if (ids.length) ok(await supabase.from('run_sessions').delete().in('id', ids)); },
+  /** Athlete (or coach): the result fields only. */
+  async logRun(r) { ok(await supabase.rpc('log_run', { p_id: r.id, p_completed: r.completed, p_rpe: r.rpe, p_time: r.time_total || '', p_pace: r.avg_pace || '', p_km: r.distance_km, p_notes: r.notes || '' })); },
 
   /* ---------- IPPs (staff only) ---------- */
   /** The team's IPPs: { base: data|null, players: { [player_id]: { data, updated_at } } }. */

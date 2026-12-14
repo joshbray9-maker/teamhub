@@ -8,6 +8,8 @@ export const SWATCHES = ['#1f5fbf', '#0e7a5a', '#b3261e', '#6b3fa0', '#c25e00', 
 export const MENUS = [
   { id: 'home', label: 'Home', icon: 'home' },
   { id: 'master', label: 'Master schedule', icon: 'cal' },
+  { id: 'running', label: 'Running program', icon: 'cal', client: 'running' },
+  { id: 'program', label: 'Program', icon: 'dumbbell', client: 'strength' },
   { id: 'coach', label: "Coach's report", icon: 'report', coach: true },
   { id: 'chat', label: 'Chat', icon: 'chat' },
   { id: 'league', label: 'League', icon: 'trophy' },
@@ -31,7 +33,12 @@ export const MENUS = [
 /** The only pages a sports med member sees (Josh, 2026-11-05). */
 export const MED_PAGES = ['master', 'injury', 'sc', 'athletes', 'profile'];
 /** The only pages an athlete sees (Josh, 2026-11-09); S&C shows them the calendar and leaderboard only. */
-export const ATHLETE_PAGES = ['master', 'chat', 'playbook', 'stats', 'sc', 'athletes', 'selfassess', 'profile'];  // athletes: 'My report', when a coach shares it
+export const ATHLETE_PAGES = ['master', 'running', 'program', 'chat', 'playbook', 'stats', 'sc', 'athletes', 'selfassess', 'profile'];  // athletes: 'My report', when a coach shares it
+/** Private clients (Josh, 2026-12-14): the only pages on a client's team, for everyone on it. */
+export const CLIENT_PAGES = ['home', 'master', 'running', 'program', 'chat', 'roster', 'profile'];
+export const CLIENT_PROGRAMS = { strength: 'Strength program', running: 'Running program' };
+/** 'Rugby · University', or 'Private client · Running program'. */
+export const teamMeta = (t) => (t.clientProgram ? `Private client · ${CLIENT_PROGRAMS[t.clientProgram]}` : [SPORTS[t.sport], LEVELS[t.level]].filter(Boolean).join(' · '));
 export const SISTER = { gameday: 'playbook', playbook: 'gameday' };
 // per-team colours inside a master schedule (teams in one org often share a brand colour)
 export const ORG_PAL = ['#1f5fbf', '#c2410c', '#0e8a62', '#7c3aed', '#be123c', '#0a7c8c', '#a16207', '#c026d3'];

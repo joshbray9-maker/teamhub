@@ -170,6 +170,10 @@ export const api = {
     save(); return clone(r);
   },
   async deleteProgram(id) { db.programs = (db.programs || []).filter((x) => x.id !== id); db.programShares = (db.programShares || []).filter((x) => x.program_id !== id); save(); },
+  async listRuns(teamId) { await load(); return clone((db.runs || []).filter((r) => r.team_id === teamId).sort((a, b) => (a.day < b.day ? -1 : a.day > b.day ? 1 : (a.sort || 0) - (b.sort || 0)))); },
+  async saveRuns(teamId, list) { await load(); const r = upsert((db.runs = db.runs || []), list.map((x) => ({ ...clone(x), team_id: teamId })), 'r'); save(); return clone(r); },
+  async deleteRuns(ids) { db.runs = (db.runs || []).filter((r) => !ids.includes(r.id)); save(); },
+  async logRun(r) { const x = (db.runs || []).find((y) => y.id === r.id); if (!x) throw new Error('Not your session'); Object.assign(x, { completed: r.completed, rpe: r.rpe, time_total: r.time_total || '', avg_pace: r.avg_pace || '', distance_km: r.distance_km, notes: r.notes || '' }); save(); },
   async listProgramShares() { await load(); return clone(db.programShares || []); },
   async setProgramShare(programId, teamId, on) {
     await load(); const l = (db.programShares = (db.programShares || []).filter((x) => !(x.program_id === programId && x.team_id === teamId)));
@@ -297,7 +301,7 @@ export const api = {
     if (t.id) { const i = db.teams.findIndex((x) => x.id === t.id); db.teams[i] = { ...db.teams[i], ...clone(t) }; save(); return clone(db.teams[i]); }
     const n = { ...clone(t), id: 't' + uid(), created_at: Date.now() }; db.teams.push(n); save(); return clone(n);
   },
-  async deleteTeam(id) { db.teams = db.teams.filter((t) => t.id !== id); delete db.data[id]; save(); },
+  async deleteTeam(id) { db.teams = db.teams.filter((t) => t.id !== id); delete db.data[id]; db.runs = (db.runs || []).filter((r) => r.team_id !== id); save(); },
   async uploadLogo(_teamId, blob) { return new Promise((res) => { const r = new FileReader(); r.onload = () => res(r.result); r.readAsDataURL(blob); }); },
   async createOrg(name, slug) { const o = { id: 'o_' + slug, slug, name, public_schedule: false, role: 'admin' }; db.orgs.push(o); db.members[o.id] = [{ user_id: USER.id, email: USER.email, role: 'admin' }]; save(); return clone(o); },
   async updateOrg(id, patch) { Object.assign(db.orgs.find((o) => o.id === id), patch); save(); },

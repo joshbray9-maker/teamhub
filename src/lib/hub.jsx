@@ -2,7 +2,7 @@
 // selected team's data, plus toasts and dialogs. Components call `save(...)` for writes:
 // they update local state first, then the backend; a failed write shows a toast and reloads.
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { applyTheme, store, SWATCHES, MENUS, SISTER, MED_PAGES, ATHLETE_PAGES } from './util.js';
+import { applyTheme, store, SWATCHES, MENUS, SISTER, MED_PAGES, ATHLETE_PAGES, CLIENT_PAGES } from './util.js';
 import Modal from '../components/Modal.jsx';
 import { metricsFor, testProfile } from './testing.js';
 
@@ -61,6 +61,7 @@ export function HubProvider({ api, user, children }) {
   const viewOrg = orgId === 'all' ? (isOwner ? { id: 'all', name: 'All teams · S&C', all: true, role: 'admin' } : null)
     : orgId === 'programs' ? (isOwner ? { id: 'programs', name: 'Program Builder', programs: true, role: 'admin' } : null)
     // 'compare' = Josh's S&C testing comparison across every team (also owner-only)
+    : orgId === 'clients' ? (isOwner ? { id: 'clients', name: 'Clients', clients: true, role: 'admin' } : null)
     : orgId === 'compare' ? (isOwner ? { id: 'compare', name: 'Team comparison', compare: true, role: 'admin' } : null)
     : orgId ? orgs.find((o) => o.id === orgId) || null : null;
 
@@ -89,7 +90,7 @@ export function HubProvider({ api, user, children }) {
   }, [api, user]);
 
   const reloadOrg = useCallback(async () => {
-    if (!orgId || orgId === 'programs' || orgId === 'compare') return; const ids = orgTeams(orgId).map((t) => t.id);
+    if (!orgId || orgId === 'programs' || orgId === 'compare' || orgId === 'clients') return; const ids = orgTeams(orgId).map((t) => t.id);
     setOrgData(await api.loadOrgData(ids));
   }, [api, orgId, orgTeams]);
   useEffect(() => { if (orgId && hub) reloadOrg().catch((e) => toast('Could not load schedule: ' + e.message)); }, [orgId, hub, reloadOrg, toast]);
@@ -116,6 +117,9 @@ export function HubProvider({ api, user, children }) {
 
   const menuAvailable = useCallback((m, t = team) => {
     const r = roleOf(t); const coach = r === 'admin' || r === 'coach';
+    // a private client's team shows only its calendar, its program and a few basics
+    const cp = (t && t.clientProgram) || '';
+    if (m.client ? m.client !== cp : cp && !CLIENT_PAGES.includes(m.id)) return false;
     if (r === 'sportsmed') return MED_PAGES.includes(m.id);
     if (r === 'athlete') return ATHLETE_PAGES.includes(m.id) && !(m.sports && !(t && m.sports.includes(t.sport)));
     if (m.coach && !coach) return false;
