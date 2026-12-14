@@ -169,7 +169,20 @@ export const api = {
     if (old) l[l.indexOf(old)] = r; else l.push(r);
     save(); return clone(r);
   },
-  async deleteProgram(id) { db.programs = (db.programs || []).filter((x) => x.id !== id); save(); },
+  async deleteProgram(id) { db.programs = (db.programs || []).filter((x) => x.id !== id); db.programShares = (db.programShares || []).filter((x) => x.program_id !== id); save(); },
+  async listProgramShares() { await load(); return clone(db.programShares || []); },
+  async setProgramShare(programId, teamId, on) {
+    await load(); const l = (db.programShares = (db.programShares || []).filter((x) => !(x.program_id === programId && x.team_id === teamId)));
+    if (on) l.push({ program_id: programId, team_id: teamId, shared_at: new Date().toISOString() }); save();
+  },
+  async teamPrograms(teamId) {
+    await load(); const ps = db.programs || [], meta = ps.find((x) => x.data && x.data.pb === 'meta'), tabs = (meta && meta.data.teams) || [];
+    return (db.programShares || []).filter((s) => s.team_id === teamId).sort((a, b) => (a.shared_at < b.shared_at ? 1 : -1)).map((s) => {
+      const p = ps.find((x) => x.id === s.program_id); if (!p || !p.data || p.data.pb !== 1) return null;
+      const tab = tabs.find((x) => x.key === p.data.team) || {};
+      return clone({ id: p.id, name: p.name, days: p.data.days || [], updated_at: p.updated_at, shared_at: s.shared_at, palette: tab.palette || null, group: tab.name || null });
+    }).filter(Boolean);
+  },
   async listIpps(teamId) { await load(); const x = D(teamId).ipps || {}; const { base, ...ps } = x; return clone({ base: base ? base.data : null, baseAt: base ? base.updated_at : null, players: ps }); },
   async saveIpp(teamId, playerId, data) { const x = (D(teamId).ipps = D(teamId).ipps || {}); x[playerId || 'base'] = { data: clone(data), updated_at: new Date().toISOString() }; save(); },
   async deleteIpp(teamId, playerId) { delete (D(teamId).ipps || {})[playerId || 'base']; save(); },

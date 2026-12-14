@@ -639,3 +639,37 @@ test('athlete report: off until a coach turns it on, only the parts switched on,
   await set({ on: false, results: true, progress: true, assess: true });
   assert.deepEqual(await report(), { on: false });
 });
+
+test('shared programs: Josh switches a program on for a team; its athletes read it, nobody else does', async () => {
+  const db = await setup();
+  const bcs = (await db.query(`select id from organizations where slug='bcs'`)).rows[0].id;
+  const [team, team2] = (await db.query(`select id from teams where org_id=$1 order by sort_order`, [bcs])).rows.map((r) => r.id);
+  const pid = (await db.query(`insert into players (team_id, name) values ($1, 'Athlete HV01') returning id`, [team])).rows[0].id;
+  const [{ token }] = await as(db, U.josh, `insert into invites (org_id, role, player_id) values ($1, 'athlete', $2) returning token`, [bcs, pid]);
+  await db.exec(`insert into auth.users values ('${U.other}', 'hv01@x.test'), ('${U.viewer}', 'outsider@x.test')`);
+  await as(db, U.other, 'select accept_invite($1)', [token]);
+  // Josh's Program Builder: a meta row (team tab + colours) and one program in it
+  await as(db, U.josh, `insert into programs (name, data) values ('__program_builder__', '{"pb":"meta","teams":[{"key":"tk","name":"BCS Hockey","palette":"universel"}]}')`);
+  const [{ id: prog }] = await as(db, U.josh, `insert into programs (name, data) values ('Phase 2', '{"pb":1,"key":"p1","team":"tk","days":[{"title":"Day 1"}]}') returning id`);
+  const read = (uid, t = team) => as(db, uid, 'select team_programs($1) r', [t]).then((x) => x[0].r);
+  assert.deepEqual(await read(U.other), []);
+  // the athlete can't share it themselves, and still can't read the programs table
+  await assert.rejects(as(db, U.other, 'insert into program_shares (program_id, team_id) values ($1, $2)', [prog, team]));
+  assert.equal((await as(db, U.other, 'select count(*)::int c from programs'))[0].c, 0);
+  await as(db, U.josh, 'insert into program_shares (program_id, team_id) values ($1, $2)', [prog, team]);
+  const r = await read(U.other);
+  assert.equal(r.length, 1); assert.equal(r[0].name, 'Phase 2'); assert.equal(r[0].palette, 'universel'); assert.equal(r[0].group, 'BCS Hockey');
+  assert.equal(r[0].days[0].title, 'Day 1');
+  // not on the other team, and an outsider gets nothing
+  await assert.rejects(read(U.other, team2), /member/);
+  await assert.rejects(read(U.viewer), /member/);
+  // edits show straight away; switching it off hides it
+  await as(db, U.josh, `update programs set name = 'Phase 2b' where id = $1`, [prog]);
+  assert.equal((await read(U.other))[0].name, 'Phase 2b');
+  await as(db, U.josh, 'delete from program_shares where program_id = $1', [prog]);
+  assert.deepEqual(await read(U.other), []);
+  // deleting the program removes its shares
+  await as(db, U.josh, 'insert into program_shares (program_id, team_id) values ($1, $2)', [prog, team]);
+  await as(db, U.josh, 'delete from programs where id = $1', [prog]);
+  assert.equal((await db.query('select count(*)::int c from program_shares')).rows[0].c, 0);
+});

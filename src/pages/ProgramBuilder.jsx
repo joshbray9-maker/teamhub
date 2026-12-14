@@ -11,6 +11,7 @@
 import { useEffect, useLayoutEffect, useReducer, useRef, useState } from 'react';
 import { useHub } from '../lib/hub.jsx';
 import { store } from '../lib/util.js';
+import { sheetOrder } from '../lib/master.js';
 import {
   META_NAME, MAX_WEEKS, PALETTES, paletteOf, clone, setPlan, isBlocked, blankRow, trainingDay, regenDay, addWeek, removeWeek, move, uniqueFolder,
   countExercises, fileName, guessName, fromRows, fingerprint, changes, metaData, newTeam, newProgram, moveProgram, moveToTeam,
@@ -39,6 +40,8 @@ export default function ProgramBuilder() {
   const [veil, setVeil] = useState(false);
   const [folds, setFolds] = useState(() => lsGet(FOLDS) || {});
   const timer = useRef(null), saving = useRef(false), again = useRef(false);
+  const [shares, setShares] = useState([]);    // [{ program_id, team_id }]: programs switched on for a team's athletes
+  const appTeams = sheetOrder(H.orgTeams('all')).filter((x) => H.roleOf(x) === 'admin' || H.roleOf(x) === 'coach');
 
   const teams = S.current ? S.current.teams : [];
   const t = Math.min(sel.t, Math.max(teams.length - 1, 0)), T = teams[t] || null;
@@ -47,6 +50,7 @@ export default function ProgramBuilder() {
 
   /* ---------- load ---------- */
   useEffect(() => {
+    H.api.listProgramShares().then(setShares).catch(() => {});
     H.api.listPrograms().then((rows) => {
       const st = fromRows(rows); metaId.current = st.metaId;
       S.current = { teams: st.teams };
@@ -230,6 +234,18 @@ export default function ProgramBuilder() {
     a.download = `program-builder-backup-${new Date().toISOString().slice(0, 10)}.json`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   };
 
+  /* ---------- sharing with a team's athletes (program_shares) ---------- */
+  const sharedWith = (q) => (q && q.id ? shares.filter((x) => x.program_id === q.id).map((x) => x.team_id) : []);
+  async function toggleShare(team, on) {
+    try {
+      if (!P.id) await save();
+      if (!P.id) throw new Error('save the program first');
+      await H.api.setProgramShare(P.id, team.id, on);
+      setShares(await H.api.listProgramShares());
+      H.toast(on ? `${team.name} can now see "${P.name}" in S&C → Program and print it.` : `"${P.name}" is hidden from ${team.name} again.`);
+    } catch (e) { H.toast('Could not change who sees it: ' + e.message); }
+  }
+
   /* ---------- PDF export ---------- */
   const pdfAll = () => P && exportPdf(P.days, fileName(T.name + ' - ' + P.name), paletteOf(T)).catch((e) => H.toast('Could not make the PDF: ' + e.message));
   const pdfDay = (d, di) => exportPdf([d], fileName(T.name + ' - ' + P.name + ' - ' + (d.title || 'Page ' + (di + 1)).replace(/:.*/, '')), paletteOf(T)).catch((e) => H.toast('Could not make the PDF: ' + e.message));
@@ -241,7 +257,7 @@ export default function ProgramBuilder() {
   return <div className="pb">
     <header className="page-head pb-head">
       <div><div className="eyebrow">Only you · Program Builder</div><h1>{P ? P.name || 'Untitled program' : 'Program Builder'}</h1>
-        {P && <div className="muted small">{T.name} · {P.days.length} day{P.days.length === 1 ? '' : 's'} · {exCount} exercises</div>}</div>
+        {P && <div className="muted small">{T.name} · {P.days.length} day{P.days.length === 1 ? '' : 's'} · {exCount} exercises{sharedWith(P).length > 0 && <> · <b className="pb-shared">Athletes see it: {sharedWith(P).map((id) => (appTeams.find((x) => x.id === id) || {}).name).filter(Boolean).join(', ')}</b></>}</div>}</div>
       <div className="head-actions">
         <span className={`pb-status ${status}`} role="status">{statusText}</span>
         <button className="btn" onClick={undo} disabled={!hist.current.length}>Undo</button>
@@ -287,6 +303,11 @@ export default function ProgramBuilder() {
             {teams.length > 1 && <select className="select pb-sm" aria-label="Move program to another team" value="" onChange={(e) => e.target.value !== '' && toTeam(+e.target.value)}>
               <option value="">Move to team…</option>{teams.map((x, i) => i !== t && <option key={x.key} value={i}>{x.name || 'Untitled team'}</option>)}</select>}
             <button className="btn sm" onClick={delProgram}>Delete program</button></div>}
+          {P && appTeams.length > 0 && <div className="pb-ctlrow"><span className="pb-lbl">Athletes see it</span>
+            <div className="pb-share">{appTeams.map((x) => { const on = sharedWith(P).includes(x.id);
+              return <button key={x.id} className={`pb-share-chip ${on ? 'on' : ''}`} aria-pressed={on} onClick={() => toggleShare(x, !on)}>
+                <i className="tdot" style={{ background: x.color }} />{x.name}<b>{on ? 'On' : 'Off'}</b></button>; })}</div>
+            <span className="muted small">Switched on: that team's athletes and staff see this program in S&C → Program and can print the PDF. Edits show up straight away.</span></div>}
           <div className="pb-ctlrow pb-backup"><span className="pb-lbl">Backup</span>
             <button className="btn sm ghost" onClick={() => backupIn.current.click()}>Load backup file</button>
             <button className="btn sm ghost" onClick={downloadBackup}>Download a backup</button></div>

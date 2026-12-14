@@ -192,6 +192,14 @@ export const api = {
     return ok(p.id ? await supabase.from('programs').update(row).eq('id', p.id).select().single() : await supabase.from('programs').insert(row).select().single());
   },
   async deleteProgram(id) { ok(await supabase.from('programs').delete().eq('id', id)); },
+  /** Which programs are shared with which teams (the author's own shares only). */
+  async listProgramShares() { return ok(await supabase.from('program_shares').select('program_id, team_id, shared_at')); },
+  async setProgramShare(programId, teamId, on) {
+    if (on) ok(await supabase.from('program_shares').upsert({ program_id: programId, team_id: teamId }, { onConflict: 'program_id,team_id', ignoreDuplicates: true }));
+    else ok(await supabase.from('program_shares').delete().eq('program_id', programId).eq('team_id', teamId));
+  },
+  /** The programs shared with a team, for anyone on it (team_programs checks membership). */
+  async teamPrograms(teamId) { return ok(await supabase.rpc('team_programs', { p_team: teamId })) || []; },
 
   /* ---------- IPPs (staff only) ---------- */
   /** The team's IPPs: { base: data|null, players: { [player_id]: { data, updated_at } } }. */

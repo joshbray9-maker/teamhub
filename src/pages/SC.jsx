@@ -1,5 +1,5 @@
 // S&C: day themes + intensity calendar, periodization, and the Workload tab.
-import { useState, Fragment } from 'react';
+import { useEffect, useState, Fragment } from 'react';
 import { useHub } from '../lib/hub.jsx';
 import { fmtDate, fromISO, todayISO, MON, DOW, gameView, ourGames, clone } from '../lib/util.js';
 import { orgSlots, fmtSpan } from '../lib/slots.js';
@@ -11,6 +11,7 @@ import Icon from '../components/Icon.jsx';
 import Table from '../components/Table.jsx';
 import InjuredCard from '../components/InjuredCard.jsx';
 import Tests, { GymGroups, Leaderboard } from './Tests.jsx';
+import TeamProgram from './TeamProgram.jsx';
 import { rowsToSc, scField, SC_TEMPLATE } from '../lib/imports.js';
 import ImportSource from '../components/ImportSource.jsx';
 
@@ -21,11 +22,14 @@ const Legend = () => <div className="sc-legend">{INT.slice(1).map((i) => <span k
 export default function SC() {
   const H = useHub();
   const [tab, setTab] = useState('cal');
+  // programs Josh switched on for this team in Program Builder (team_programs): a Program tab for everyone on it
+  const [progs, setProgs] = useState([]);
+  useEffect(() => { let live = true; setProgs([]); H.api.teamPrograms(H.teamId).then((x) => live && setProgs(x || [])).catch(() => {}); return () => { live = false; }; }, [H.api, H.teamId]);
   return <>
     <PageHead title="S&C" actions={H.isCoach && (tab === 'cal' || tab === 'load') && <button className="btn" onClick={() => H.openDialog((c) => <ScImport close={c} />)}><Icon n="refresh" /> Import: file or paste</button>} />
     <InjuredCard />
-    <div className="seg" role="tablist">{[['cal', 'Calendar'], ['load', 'Workload'], ['gym', 'Gym groups'], ['tests', 'Tests'], ['board', 'Leaderboard']].filter(([k]) => !(H.isMed && k === 'gym') && !(H.isAthlete && k !== 'cal' && k !== 'board')).map(([k, l]) => <button key={k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{l}</button>)}</div>
-    {tab === 'cal' ? <ScCalendar /> : tab === 'load' ? <Workload /> : tab === 'gym' ? <GymGroups key={H.teamId} /> : tab === 'board' ? <Leaderboard key={H.teamId} /> : <Tests key={H.teamId} />}
+    <div className="seg" role="tablist">{[['cal', 'Calendar'], ...(progs.length ? [['prog', 'Program']] : []), ['load', 'Workload'], ['gym', 'Gym groups'], ['tests', 'Tests'], ['board', 'Leaderboard']].filter(([k]) => !(H.isMed && k === 'gym') && !(H.isAthlete && k !== 'cal' && k !== 'board' && k !== 'prog')).map(([k, l]) => <button key={k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{l}</button>)}</div>
+    {tab === 'cal' ? <ScCalendar /> : tab === 'prog' ? <TeamProgram programs={progs} /> : tab === 'load' ? <Workload /> : tab === 'gym' ? <GymGroups key={H.teamId} /> : tab === 'board' ? <Leaderboard key={H.teamId} /> : <Tests key={H.teamId} />}
   </>;
 }
 
