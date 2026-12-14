@@ -91,9 +91,19 @@ export function move(arr, i, dir) { const j = i + dir; if (j < 0 || j >= arr.len
 /** Fits a section's week cells to a day with `nw` weeks (blank cells added, extra ones dropped). */
 export function fitSection(sec, nw) { sec.rows.forEach((r) => { while (r.cells.length < nw) r.cells.push({ rx: '', load: '' }); r.cells.length = nw; }); return sec; }
 /** Moves section `from` = { d, s } to a place `to` = { d, s, after } (before or after section s of
- *  day d; s = null = the end of day d), in the same day or another one. Returns false if nothing moved. */
+ *  day d; s = null = the end of day d), or { d, s, row } (between exercises row-1 and row of section
+ *  s), in the same day or another one. Returns false if nothing moved. */
 export function moveSection(days, from, to) {
   const src = days[from.d], dst = days[to.d]; if (!src || !dst || !src.sections[from.s]) return false;
+  // between two exercises of a section: that section is split there (the second part keeps its
+  // title and rest) and the moved section goes in between
+  if (to.row != null) {
+    const tgt = dst.sections[to.s]; if (!tgt || to.row <= 0 || to.row >= tgt.rows.length) return false;
+    if (src === dst && from.s === to.s) return false;
+    dst.sections.splice(to.s + 1, 0, { title: tgt.title, rest: tgt.rest, rows: tgt.rows.splice(to.row) });
+    const f = { d: from.d, s: src === dst && from.s > to.s ? from.s + 1 : from.s };
+    return moveSection(days, f, { d: to.d, s: to.s, after: true }) || true;
+  }
   let at = to.s == null ? dst.sections.length : to.s + (to.after ? 1 : 0);
   if (src === dst && (at === from.s || at === from.s + 1)) return false;
   const [sec] = src.sections.splice(from.s, 1);

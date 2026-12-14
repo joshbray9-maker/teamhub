@@ -187,7 +187,8 @@ export default function ProgramBuilder() {
   /* ---------- drag sections (grip on a section bar): anywhere on any page of this program ---------- */
   const secDrag = useRef(null);
   useEffect(() => {
-    // Every place a section can land: before each section of each page, and the end of each page.
+    // Every place a section can land: before each section of each page, between any two exercises
+    // (that section is split around it), and the end of each page.
     // The drop snaps to the one nearest the pointer (by height), so it always lands somewhere.
     const gaps = () => {
       const out = [];
@@ -196,6 +197,8 @@ export default function ProgramBuilder() {
         const dd = +rows[0].dataset.d, tr = tb.getBoundingClientRect();
         const heads = rows.filter((r) => r.dataset.part === 'head');
         heads.forEach((h) => out.push({ y: h.getBoundingClientRect().top, left: tr.left, width: tr.width, t: { d: dd, s: +h.dataset.s, after: false } }));
+        // between two exercises of a section (dropping there splits that section around the moved one)
+        rows.filter((r) => r.dataset.part === 'body' && +r.dataset.r > 0).forEach((r) => out.push({ y: r.getBoundingClientRect().top, left: tr.left, width: tr.width, split: true, t: { d: dd, s: +r.dataset.s, row: +r.dataset.r } }));
         const body = rows.filter((r) => r.dataset.part !== 'end'), last = body[body.length - 1] || tb.querySelector('tr.h-row');
         if (last) out.push({ y: last.getBoundingClientRect().bottom, left: tr.left, width: tr.width, t: { d: dd, s: null } });
       });
@@ -204,7 +207,8 @@ export default function ProgramBuilder() {
     const place = (d) => {
       const g = gaps(); if (!g.length) { d.target = null; d.line.style.display = 'none'; return; }
       let best = g[0]; g.forEach((x) => { if (Math.abs(x.y - d.cy) < Math.abs(best.y - d.cy)) best = x; });
-      d.target = best.t; Object.assign(d.line.style, { display: 'block', top: best.y - 2 + 'px', left: best.left + 'px', width: best.width + 'px' });
+      d.target = best.t; d.line.classList.toggle('split', !!best.split);
+      Object.assign(d.line.style, { display: 'block', top: best.y - 2 + 'px', left: best.left + 'px', width: best.width + 'px' });
     };
     const tick = () => {   // scrolls the page while the pointer is near the top or bottom edge
       const d = secDrag.current; if (!d || !d.active) return;
@@ -483,7 +487,7 @@ function Day({ d, di, nd, typed, act, pdf, del, days, secDown, moveSec }) {
               onChange={(e) => { const v = e.target.value; if (v !== '') moveSec({ d: di, s: si }, { d: +v, s: null }); }}>
               <option value="">Move to…</option>{days.map((x, k) => k !== di && <option key={k} value={k}>Page {k + 1}{x.title ? ' · ' + x.title : ''}</option>)}</select>}
             {ab('✕', 'Delete section', () => act(() => { d.sections.splice(si, 1); }))}</div></div></td></tr>,
-        ...s.rows.map((r, ri) => <tr key={si + '-' + ri} className={`e-row ${ri % 2 ? 'alt' : ''}`} data-d={di} data-s={si} data-part="body">
+        ...s.rows.map((r, ri) => <tr key={si + '-' + ri} className={`e-row ${ri % 2 ? 'alt' : ''}`} data-d={di} data-s={si} data-r={ri} data-part="body">
           <td className="nmc"><div className="nm"><In cls="nmi" v={r.name} ph="Exercise name" set={ed((v) => { r.name = v; })} />
             <div className="meta"><In v={r.tempo} ph="tempo" set={ed((v) => { r.tempo = v; })} /><span>·</span><span className="rk">R:</span><In v={r.rest} ph="rest" clean={restText} set={ed((v) => { r.rest = restText(v); })} /></div></div>
             <div className="acts ra">{ab('↑', 'Move up', () => act(() => { move(s.rows, ri, -1); }), ri === 0)}{ab('↓', 'Move down', () => act(() => { move(s.rows, ri, 1); }), ri === s.rows.length - 1)}

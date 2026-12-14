@@ -225,3 +225,18 @@ test('sections move freely: within a day, to another day (weeks fitted), and no-
   assert.equal(moveSection(days, { d: 1, s: 1 }, { d: 0, s: null }), true);
   assert.equal(names(0), 'ACX'); assert.equal(days[0].sections[2].rows[0].cells.length, 3);
 });
+
+test('a section dropped between two exercises splits that section around it', async () => {
+  const { moveSection, blankRow } = await import('../src/lib/pb/model.js');
+  const sec = (t, names) => ({ title: t, rest: '90s', rows: names.map((n) => ({ ...blankRow(2), name: n })) });
+  const days = [{ weeks: ['W1', 'W2'], sections: [sec('Prep', ['a']), sec('Main', ['b', 'c', 'd']), sec('Acc', ['e'])] }];
+  const show = () => days[0].sections.map((s) => s.title + ':' + s.rows.map((r) => r.name).join('')).join(' ');
+  assert.equal(moveSection(days, { d: 0, s: 2 }, { d: 0, s: 1, row: 1 }), true);
+  assert.equal(show(), 'Prep:a Main:b Acc:e Main:cd');
+  assert.equal(days[0].sections[3].rest, '90s');
+  assert.equal(moveSection(days, { d: 0, s: 0 }, { d: 0, s: 3, row: 1 }), true);
+  assert.equal(show(), 'Main:b Acc:e Main:c Prep:a Main:d');
+  // not into itself, not at the very top or bottom of a section (that's before/after it)
+  assert.equal(moveSection(days, { d: 0, s: 1 }, { d: 0, s: 1, row: 1 }), false);
+  assert.equal(moveSection(days, { d: 0, s: 1 }, { d: 0, s: 2, row: 0 }), false);
+});
