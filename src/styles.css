@@ -1282,6 +1282,8 @@ body.pb-is-dragging{cursor:grabbing;-webkit-user-select:none;user-select:none}
 .pb-sheet textarea{all:unset;box-sizing:border-box;display:block;width:100%;min-width:0;padding:2px 4px;border-radius:2px;cursor:text;resize:none;overflow:hidden;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.25}
 .pb-sheet textarea:hover{background:rgba(122,79,192,.07)}
 .pb-sheet textarea:focus{background:var(--p-edit);outline:1px dashed var(--p-box)}
+/* highlighted text: pale yellow with dark text, readable on the white cells and the dark bars alike */
+.pb-sheet textarea::selection,.pb-sheet input::selection{background:#FFE98A;color:#111}
 .pb-sheet textarea::placeholder{color:#b5aac8;font-style:italic;font-weight:400}
 .pb-sheet .t-row td{background:var(--p-title);color:#fff;height:40px;border-color:var(--p-title)}
 .pb-sheet .t-row .blk{font-weight:700;font-size:14px;color:#fff}
